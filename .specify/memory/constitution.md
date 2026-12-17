@@ -1,26 +1,25 @@
 <!--
 Sync Impact Report
-Version change: 1.1.0 → 1.2.0
-Tipo de bump: MINOR (adição de uma nova camada/projeto Web à arquitetura e de uma nova
-  regra material sobre onde regra de negócio pode residir na UI. Não é MAJOR porque
-  nenhum princípio existente foi removido ou teve seu significado invertido — a Web API
-  continua sendo a camada de regra de negócio e a fonte da verdade; a mudança apenas
-  estende o Princípio II e a Stack Tecnológica para cobrir o novo front-end.)
-Princípios modificados:
-  - II. Arquitetura em Camadas (passa a citar explicitamente a camada Web/Blazor como
-    consumidora da Api, proibida de conter regra de negócio; validações visuais na Web
-    DEVEM espelhar, nunca substituir, as regras aplicadas pela Web API)
-Princípios adicionados: nenhum
+Version change: 1.2.0 → 1.3.0
+Tipo de bump: MINOR (adição de um novo princípio — VII. Auditoria de Entidades
+  Persistidas — que impõe campos de auditoria obrigatórios em toda entidade persistida.
+  Não é MAJOR porque nenhum princípio existente foi removido ou teve seu significado
+  invertido; os demais princípios foram mantidos integralmente.)
+Princípios modificados: nenhum
+Princípios adicionados:
+  - VII. Auditoria de Entidades Persistidas (campos CriadoEm e AlteradoEm obrigatórios,
+    preenchidos automaticamente pelo sistema, sempre em UTC)
 Princípios removidos: nenhum
 Seções adicionadas: nenhuma
 Seções modificadas:
-  - Stack Tecnológica (adição do front-end Blazor em .NET 10 como cliente HTTP da
-    Web API)
+  - Governance → Revisão de conformidade (inclui verificação dos campos de auditoria)
 Seções removidas: nenhuma
 Templates verificados quanto à consistência:
   - .specify/templates/plan-template.md ✅ (Constitution Check genérico, compatível)
-  - .specify/templates/spec-template.md ✅ (sem dependência da camada Web)
-  - .specify/templates/tasks-template.md ✅ (sem dependência da camada Web)
+  - .specify/templates/spec-template.md ✅ (sem dependência de campos de auditoria)
+  - .specify/templates/tasks-template.md ✅ (sem dependência de campos de auditoria)
+Artefatos de feature a revisar (fora do escopo deste comando):
+  - specs/001-cadastro-clientes/data-model.md ⚠ (verificar presença de CriadoEm/AlteradoEm)
 Itens TODO pendentes: nenhum
 -->
 
@@ -116,6 +115,21 @@ Api.
 **Racional**: um contrato de erro consistente (ProblemDetails) facilita o consumo da
 API por clientes e evita o vazamento de informações sensíveis de implementação.
 
+### VII. Auditoria de Entidades Persistidas
+Toda entidade persistida DEVE possuir os campos de auditoria `CriadoEm` e `AlteradoEm`,
+preenchidos automaticamente pelo sistema e sempre armazenados em UTC. `CriadoEm` DEVE
+ser preenchido no momento da criação do registro e NUNCA mais alterado. `AlteradoEm`
+DEVE ser nulo na criação e DEVE ser atualizado a cada alteração do registro. O
+preenchimento desses campos É PROIBIDO de depender de entrada do cliente: valores
+enviados em requisições para `CriadoEm` ou `AlteradoEm` DEVEM ser ignorados. A
+obtenção do instante atual DEVE ser feita através de uma abstração de tempo
+injetável, para permitir verificação determinística em testes.
+**Racional**: rastrear quando um registro foi criado e quando foi alterado pela última
+vez é requisito transversal de diagnóstico e auditoria; centralizar o preenchimento no
+sistema (e não no cliente) garante que os valores sejam confiáveis e não falsificáveis,
+e armazenar em UTC elimina ambiguidade de fuso horário entre ambientes; a abstração de
+tempo torna a regra testável, conforme exigido pelo Princípio IV.
+
 ## Stack Tecnológica
 
 A aplicação DEVE ser construída em .NET 10, usando C# 14, expondo uma ASP.NET Core
@@ -160,9 +174,10 @@ do documento e da seção de versionamento abaixo.
 DEVE ser verificado que nenhuma regra de negócio foi colocada em um controller ou no
 projeto Web, que validações visuais na Web apenas espelham regras já impostas pela
 Web API, que testes unitários cobrem as regras de negócio novas, que testes de
-integração usam banco real em container, e que erros são retornados no padrão
-ProblemDetails. Violações encontradas DEVEM ser corrigidas antes de a feature ser
+integração usam banco real em container, que erros são retornados no padrão
+ProblemDetails, e que toda entidade persistida expõe `CriadoEm` e `AlteradoEm`
+preenchidos automaticamente em UTC conforme o Princípio VII. Violações encontradas DEVEM ser corrigidas antes de a feature ser
 considerada concluída; exceções DEVEM ser justificadas explicitamente no plano da
 feature.
 
-**Version**: 1.2.0 | **Ratified**: 2026-12-16 | **Last Amended**: 2026-12-16
+**Version**: 1.3.0 | **Ratified**: 2026-12-16 | **Last Amended**: 2026-12-17
