@@ -59,3 +59,6 @@ nunit-*.xml
 # Roteiro pessoal de SDD (não versionar)
 passos_sdd.md
 .idea/
+
+# Configurações pessoais do Claude Code
+.claude/settings.local.json
