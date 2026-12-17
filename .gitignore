@@ -55,3 +55,7 @@ CodeCoverage/
 *.VisualState.xml
 TestResult.xml
 nunit-*.xml
+
+# Roteiro pessoal de SDD (não versionar)
+passos_sdd.md
+.idea/
