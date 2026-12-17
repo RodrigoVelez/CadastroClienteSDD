@@ -1,50 +1,150 @@
-# [PROJECT_NAME] Constitution
-<!-- Example: Spec Constitution, TaskFlow Constitution, etc. -->
+<!--
+Sync Impact Report
+Version change: 1.0.0 → 1.1.0
+Tipo de bump: MINOR (redefinição material de uma regra dentro do Princípio I — o idioma
+  dos comentários de código passa de inglês para pt-BR. Não é MAJOR porque nenhum
+  princípio foi removido e as demais regras do Princípio I — documentação em pt-BR e
+  identificadores em inglês — permanecem inalteradas; não há código-fonte existente
+  cuja conformidade seja invalidada pela mudança.)
+Princípios modificados:
+  - I. Idioma e Convenções de Código (regra de idioma dos comentários invertida:
+    inglês → português do Brasil; escopo estendido explicitamente a comentários de
+    documentação XML `///`; racional ampliado)
+Princípios adicionados: nenhum
+Princípios removidos: nenhum
+Seções adicionadas: nenhuma
+Seções removidas: nenhuma
+Templates verificados quanto à consistência:
+  - .specify/templates/plan-template.md ✅ (Constitution Check genérico, compatível)
+  - .specify/templates/spec-template.md ✅ (sem dependência de idioma de comentários)
+  - .specify/templates/tasks-template.md ✅ (sem dependência de idioma de comentários)
+Itens TODO pendentes: nenhum
+-->
+
+# CadastroClienteSDD Constitution
 
 ## Core Principles
 
-### [PRINCIPLE_1_NAME]
-<!-- Example: I. Library-First -->
-[PRINCIPLE_1_DESCRIPTION]
-<!-- Example: Every feature starts as a standalone library; Libraries must be self-contained, independently testable, documented; Clear purpose required - no organizational-only libraries -->
+### I. Idioma e Convenções de Código
+Toda documentação do projeto — specs, planos, tasks, ADRs, comentários de design e
+este documento — DEVE ser escrita em português do Brasil (pt-BR). Todo o código-fonte
+— nomes de classes, métodos, variáveis, parâmetros, namespaces e identificadores em
+geral — DEVE ser escrito em inglês, seguindo as convenções idiomáticas do .NET/C#.
+Comentários dentro do código, incluindo comentários de documentação XML (`///`),
+DEVEM ser escritos em português do Brasil (pt-BR), exceto quando citarem literalmente
+um identificador, API ou termo técnico do código (que permanece em inglês).
+**Racional**: specs e documentos em pt-BR garantem que stakeholders de negócio
+entendam e validem os requisitos sem barreira de idioma; código em inglês mantém
+compatibilidade com o ecossistema .NET, bibliotecas, ferramentas e convenções
+amplamente documentadas em inglês; comentários em pt-BR mantêm a explicação da
+intenção e das regras de negócio no mesmo idioma das specs que as originaram,
+reduzindo perda de contexto na tradução entre documento e código.
 
-### [PRINCIPLE_2_NAME]
-<!-- Example: II. CLI Interface -->
-[PRINCIPLE_2_DESCRIPTION]
-<!-- Example: Every library exposes functionality via CLI; Text in/out protocol: stdin/args → stdout, errors → stderr; Support JSON + human-readable formats -->
+### II. Arquitetura em Camadas
+O projeto DEVE ser organizado nas camadas Domain, Application, Infrastructure e Api,
+com dependências apontando sempre para dentro (Api → Application/Infrastructure →
+Application → Domain; Infrastructure → Application/Domain). Regras de negócio DEVEM
+residir exclusivamente em Domain e Application. Controllers na camada Api SÃO
+PROIBIDOS de conter lógica de negócio, validação de regra de domínio, cálculos ou
+decisões condicionais de negócio — sua responsabilidade é limitada a orquestração
+HTTP (roteamento, binding, chamada ao caso de uso, tradução de resultado em resposta
+HTTP). A camada Infrastructure contém apenas detalhes técnicos (persistência, acesso
+a dados via EF Core, integrações externas) e implementa interfaces definidas em
+Domain/Application.
+**Racional**: a separação de camadas mantém as regras de negócio testáveis de forma
+isolada, independentes de framework web ou banco de dados, e evita que a aplicação
+Web API se torne o lugar de decisões que deveriam ser parte do domínio.
 
-### [PRINCIPLE_3_NAME]
-<!-- Example: III. Test-First (NON-NEGOTIABLE) -->
-[PRINCIPLE_3_DESCRIPTION]
-<!-- Example: TDD mandatory: Tests written → User approved → Tests fail → Then implement; Red-Green-Refactor cycle strictly enforced -->
+### III. Qualidade de Código (SOLID e Clean Code)
+Todo código produzido DEVE seguir os princípios SOLID e as práticas de Clean Code.
+Métodos DEVEM ser pequenos e fazer uma única coisa; nomes de classes, métodos e
+variáveis DEVEM expressar claramente sua intenção, sem abreviações obscuras. Código
+duplicado em regras de negócio DEVE ser eliminado através de abstrações apropriadas
+nas camadas Domain/Application. Revisões de código (ou autorrevisão, nesta aplicação
+de estudo) DEVEM verificar aderência a este princípio antes de considerar uma tarefa
+concluída.
+**Racional**: por se tratar de uma aplicação de estudo de Spec-Driven Development, o
+código serve também como material de referência — clareza e boas práticas têm valor
+pedagógico equivalente ao funcional.
 
-### [PRINCIPLE_4_NAME]
-<!-- Example: IV. Integration Testing -->
-[PRINCIPLE_4_DESCRIPTION]
-<!-- Example: Focus areas requiring integration tests: New library contract tests, Contract changes, Inter-service communication, Shared schemas -->
+### IV. Testes Automatizados
+Testes DEVEM ser escritos usando xUnit. Toda regra de negócio implementada em Domain
+ou Application DEVE possuir teste unitário correspondente antes de a tarefa ser
+considerada concluída; regra de negócio sem teste unitário é uma violação direta
+deste princípio. Testes de integração DEVEM validar o comportamento real de acesso a
+dados usando um banco de dados real executando em container (ex.: Testcontainers),
+nunca um banco simulado. O uso de EF Core InMemory provider para qualquer finalidade
+de teste é PROIBIDO, pois mascara comportamentos reais do provider relacional
+(constraints, tipos, comportamento transacional). O uso da biblioteca FluentAssertions
+é PROIBIDO; asserções DEVEM usar a API nativa do xUnit (`Assert`).
+**Racional**: testes com InMemory ou dublês que não refletem o banco real geram falsa
+confiança, escondendo problemas que só aparecem em produção; restringir a biblioteca
+de asserções a xUnit nativo mantém a stack de testes enxuta e evita dependências
+externas desnecessárias.
 
-### [PRINCIPLE_5_NAME]
-<!-- Example: V. Observability, VI. Versioning & Breaking Changes, VII. Simplicity -->
-[PRINCIPLE_5_DESCRIPTION]
-<!-- Example: Text I/O ensures debuggability; Structured logging required; Or: MAJOR.MINOR.BUILD format; Or: Start simple, YAGNI principles -->
+### V. Simplicidade e Escopo da Spec
+A implementação DEVE se limitar estritamente ao que está descrito na spec e no plano
+aprovados para a feature em andamento. É PROIBIDO antecipar funcionalidades,
+configurações ou abstrações para necessidades futuras hipotéticas (YAGNI). Qualquer
+necessidade percebida além do escopo da spec DEVE ser registrada como proposta de
+nova spec ou alteração de spec existente, não implementada silenciosamente.
+**Racional**: como aplicação de estudo de Spec-Driven Development, o valor do projeto
+está em demonstrar que a spec é a fonte da verdade do que deve existir; implementar
+além do combinado quebra esse princípio fundamental do método.
 
-## [SECTION_2_NAME]
-<!-- Example: Additional Constraints, Security Requirements, Performance Standards, etc. -->
+### VI. Validação e Tratamento de Erros
+Toda entrada externa (requisições HTTP) DEVE ser validada na borda da aplicação antes
+de alcançar as camadas internas. Erros de validação, de regra de negócio e erros não
+tratados DEVEM ser retornados ao cliente no padrão ProblemDetails (RFC 7807), com
+códigos de status HTTP apropriados. Exceptions de domínio não DEVEM vazar detalhes de
+implementação interna (stack traces, mensagens de infraestrutura) nas respostas da
+Api.
+**Racional**: um contrato de erro consistente (ProblemDetails) facilita o consumo da
+API por clientes e evita o vazamento de informações sensíveis de implementação.
 
-[SECTION_2_CONTENT]
-<!-- Example: Technology stack requirements, compliance standards, deployment policies, etc. -->
+## Stack Tecnológica
 
-## [SECTION_3_NAME]
-<!-- Example: Development Workflow, Review Process, Quality Gates, etc. -->
+A aplicação DEVE ser construída em .NET 10, usando C# 14, expondo uma ASP.NET Core
+Web API. O acesso a dados DEVE ser feito via Entity Framework Core 10. O banco de
+dados relacional utilizado em cada ambiente (exceto testes de integração, regidos
+pelo Princípio IV) é definido no plano (`plan.md`) de cada feature, não nesta
+constituição, para permitir que o plano avalie o contexto específico da feature.
+Qualquer alteração de versão major do framework (.NET) ou da linguagem (C#) DEVE ser
+tratada como uma emenda a esta constituição.
 
-[SECTION_3_CONTENT]
-<!-- Example: Code review requirements, testing gates, deployment approval process, etc. -->
+## Fluxo de Desenvolvimento (Spec-Driven Development)
+
+O projeto segue o fluxo Spec-Driven Development do Spec Kit: `/speckit-specify` →
+`/speckit-clarify` (quando houver ambiguidade) → `/speckit-plan` → `/speckit-tasks` →
+`/speckit-implement`. Nenhuma implementação DEVE iniciar sem uma spec aprovada e um
+plano correspondente. Tasks geradas DEVEM referenciar a regra de negócio ou requisito
+da spec que atendem, para rastreabilidade. Antes de uma feature ser considerada
+concluída, DEVE ser verificada a conformidade com todos os princípios desta
+constituição (camadas, testes, validação de entrada, uso do padrão ProblemDetails).
 
 ## Governance
-<!-- Example: Constitution supersedes all other practices; Amendments require documentation, approval, migration plan -->
 
-[GOVERNANCE_RULES]
-<!-- Example: All PRs/reviews must verify compliance; Complexity must be justified; Use [GUIDANCE_FILE] for runtime development guidance -->
+Esta constituição tem precedência sobre qualquer outra prática, convenção ou decisão
+ad hoc tomada durante o desenvolvimento. Em caso de conflito entre esta constituição e
+qualquer outro documento (spec, plano, código existente), esta constituição prevalece
+até que seja formalmente emendada.
 
-**Version**: [CONSTITUTION_VERSION] | **Ratified**: [RATIFICATION_DATE] | **Last Amended**: [LAST_AMENDED_DATE]
-<!-- Example: Version: 2.1.1 | Ratified: 2025-06-13 | Last Amended: 2025-07-16 -->
+**Procedimento de emenda**: alterações a esta constituição DEVEM ser propostas via
+`/speckit-constitution`, descrevendo a mudança desejada e sua justificativa. A emenda
+é registrada diretamente neste arquivo, com atualização do Sync Impact Report no topo
+do documento e da seção de versionamento abaixo.
+
+**Política de versionamento**: esta constituição segue versionamento semântico
+(MAJOR.MINOR.PATCH):
+- MAJOR: remoção ou redefinição incompatível de um princípio existente.
+- MINOR: adição de novo princípio ou expansão material de uma seção existente.
+- PATCH: correções de redação, esclarecimentos ou ajustes não semânticos.
+
+**Revisão de conformidade**: a cada feature implementada via `/speckit-implement`,
+DEVE ser verificado que nenhuma regra de negócio foi colocada em um controller, que
+testes unitários cobrem as regras de negócio novas, que testes de integração usam
+banco real em container, e que erros são retornados no padrão ProblemDetails.
+Violações encontradas DEVEM ser corrigidas antes de a feature ser considerada
+concluída; exceções DEVEM ser justificadas explicitamente no plano da feature.
+
+**Version**: 1.1.0 | **Ratified**: 2026-12-16 | **Last Amended**: 2026-12-16
