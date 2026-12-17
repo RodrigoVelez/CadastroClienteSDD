@@ -8,6 +8,16 @@
 
 **Entrada**: Descrição do usuário: "Cadastro de clientes. Como usuário, quero cadastrar clientes e consultá-los por uma interface web, para ter os dados de contato sempre à mão. Dados: nome completo, CPF, e-mail e data de nascimento. Endereços: o cliente pode ter vários endereços; um deles deve ser marcado como principal. O endereço deve ser válido conforme fontes oficiais (CEP dos Correios e município/UF do IBGE). Telefones: o cliente pode ter vários telefones; um deles deve ser marcado como contato principal. Cada telefone pode indicar se é usado em aplicativo de mensagem: WhatsApp, Telegram ou outro. Regras: nome, CPF e e-mail são obrigatórios; CPF deve ser válido e não pode se repetir; e-mail deve ter formato válido. Validação na tela: ao tentar salvar, cada campo obrigatório não preenchido ou inválido deve ficar com a borda avermelhada e exibir uma mensagem indicando o problema. Consulta: listar todos e buscar por nome ou CPF. Fora do escopo: editar e excluir clientes; autenticação (será uma feature separada)."
 
+## Clarifications
+
+### Session 2026-12-16
+
+- Q: Quando um cliente tiver muitos endereços e telefones, quantos itens a tela de consulta deve exibir por página, por padrão? → A: 20 por página
+- Q: A busca na tela de consulta deve ser feita em um único campo que detecta automaticamente nome ou CPF, ou em dois campos separados? → A: campo único que detecta automaticamente nome ou CPF
+- Q: Além do nome completo (200 caracteres), os demais campos de texto livre devem ter tamanho máximo definido? → A: sim, usar limites usuais (e-mail 254, logradouro/bairro/complemento 100, número 10 caracteres)
+- Q: Existe um número máximo de endereços e de telefones que um cliente pode cadastrar? → A: não, sem limite máximo nesta especificação
+- Q: Qual deve ser o tempo máximo de espera (timeout) para considerar a fonte oficial de CEP/IBGE indisponível? → A: 5 segundos
+
 ## Cenários de Usuário e Testes *(obrigatório)*
 
 ### História de Usuário 1 - Cadastrar um cliente pela tela web (Prioridade: P1)
@@ -246,6 +256,10 @@ marcação de principal.
   como não preenchido.
 - **FR-008**: O sistema DEVE limitar o nome completo ao tamanho máximo do campo (200
   caracteres), impedindo a digitação além desse limite em vez de recusar o cadastro.
+- **FR-008a**: O sistema DEVE limitar os demais campos de texto livre ao tamanho máximo
+  do campo, impedindo a digitação além desse limite: e-mail (254 caracteres);
+  logradouro, complemento e bairro (100 caracteres cada); e número do endereço (10
+  caracteres).
 - **FR-009**: O sistema DEVE atribuir a cada cliente cadastrado um identificador único e
   imutável.
 - **FR-010**: O sistema DEVE registrar a data e hora em que cada cliente foi cadastrado.
@@ -272,7 +286,7 @@ marcação de principal.
 #### Telefones
 
 - **FR-019**: O sistema DEVE permitir que um cliente tenha vários telefones, e DEVE tratar
-  os telefones como dado opcional do cliente.
+  os telefones como dado opcional do cliente, sem limite máximo de quantidade.
 - **FR-020**: O sistema DEVE exigir que, havendo ao menos um telefone informado,
   exatamente um deles esteja marcado como contato principal.
 - **FR-021**: O sistema DEVE marcar automaticamente como contato principal o telefone
@@ -294,7 +308,7 @@ marcação de principal.
 #### Endereços
 
 - **FR-028**: O sistema DEVE permitir que um cliente tenha vários endereços, e DEVE tratar
-  os endereços como dado opcional do cliente.
+  os endereços como dado opcional do cliente, sem limite máximo de quantidade.
 - **FR-029**: O sistema DEVE exigir que, havendo ao menos um endereço informado,
   exatamente um deles esteja marcado como principal.
 - **FR-030**: O sistema DEVE marcar automaticamente como principal o endereço informado
@@ -314,7 +328,8 @@ marcação de principal.
 - **FR-037**: O sistema DEVE apresentar ao usuário, a partir do CEP informado, o
   logradouro, o bairro, o município e a UF obtidos da fonte oficial, para conferência.
 - **FR-038**: O sistema DEVE recusar o cadastro e informar a indisponibilidade quando não
-  for possível consultar as fontes oficiais, sem registrar endereço não confirmado.
+  for possível consultar as fontes oficiais, sem registrar endereço não confirmado. Uma
+  fonte oficial é considerada indisponível quando não responde dentro de 5 segundos.
 - **FR-039**: O sistema DEVE validar o formato do CEP antes de consultar a fonte oficial, e
   DEVE sinalizar o campo sem realizar a consulta quando o formato for inválido.
 - **FR-040**: Usuários DEVEM conseguir remover, antes de salvar, um endereço adicionado por
@@ -323,11 +338,15 @@ marcação de principal.
 #### Consulta
 
 - **FR-041**: Usuários DEVEM conseguir listar, de forma paginada, todos os clientes
-  cadastrados, ordenados alfabeticamente por nome completo.
-- **FR-042**: Usuários DEVEM conseguir buscar clientes por trecho do nome completo,
-  desconsiderando diferenças de maiúsculas, minúsculas e acentuação.
-- **FR-043**: Usuários DEVEM conseguir buscar um cliente por CPF, aceitando o valor
-  digitado com ou sem pontuação.
+  cadastrados, ordenados alfabeticamente por nome completo, com 20 clientes por página
+  como tamanho padrão de página.
+- **FR-042**: O sistema DEVE oferecer um único campo de busca que detecta
+  automaticamente se o texto digitado é um CPF ou um trecho de nome, buscando clientes
+  por trecho do nome completo, desconsiderando diferenças de maiúsculas, minúsculas e
+  acentuação.
+- **FR-043**: O sistema DEVE, no mesmo campo de busca, reconhecer quando o texto
+  digitado corresponde a um CPF e buscar o cliente por CPF, aceitando o valor digitado
+  com ou sem pontuação.
 - **FR-044**: O sistema DEVE informar, junto da listagem, o total de clientes que atendem
   ao critério de busca, para permitir a navegação entre páginas.
 - **FR-045**: Usuários DEVEM conseguir abrir um cliente da listagem e visualizar todos os
