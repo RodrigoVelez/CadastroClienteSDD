@@ -1,23 +1,26 @@
 <!--
 Sync Impact Report
-Version change: 1.0.0 → 1.1.0
-Tipo de bump: MINOR (redefinição material de uma regra dentro do Princípio I — o idioma
-  dos comentários de código passa de inglês para pt-BR. Não é MAJOR porque nenhum
-  princípio foi removido e as demais regras do Princípio I — documentação em pt-BR e
-  identificadores em inglês — permanecem inalteradas; não há código-fonte existente
-  cuja conformidade seja invalidada pela mudança.)
+Version change: 1.1.0 → 1.2.0
+Tipo de bump: MINOR (adição de uma nova camada/projeto Web à arquitetura e de uma nova
+  regra material sobre onde regra de negócio pode residir na UI. Não é MAJOR porque
+  nenhum princípio existente foi removido ou teve seu significado invertido — a Web API
+  continua sendo a camada de regra de negócio e a fonte da verdade; a mudança apenas
+  estende o Princípio II e a Stack Tecnológica para cobrir o novo front-end.)
 Princípios modificados:
-  - I. Idioma e Convenções de Código (regra de idioma dos comentários invertida:
-    inglês → português do Brasil; escopo estendido explicitamente a comentários de
-    documentação XML `///`; racional ampliado)
+  - II. Arquitetura em Camadas (passa a citar explicitamente a camada Web/Blazor como
+    consumidora da Api, proibida de conter regra de negócio; validações visuais na Web
+    DEVEM espelhar, nunca substituir, as regras aplicadas pela Web API)
 Princípios adicionados: nenhum
 Princípios removidos: nenhum
 Seções adicionadas: nenhuma
+Seções modificadas:
+  - Stack Tecnológica (adição do front-end Blazor em .NET 10 como cliente HTTP da
+    Web API)
 Seções removidas: nenhuma
 Templates verificados quanto à consistência:
   - .specify/templates/plan-template.md ✅ (Constitution Check genérico, compatível)
-  - .specify/templates/spec-template.md ✅ (sem dependência de idioma de comentários)
-  - .specify/templates/tasks-template.md ✅ (sem dependência de idioma de comentários)
+  - .specify/templates/spec-template.md ✅ (sem dependência da camada Web)
+  - .specify/templates/tasks-template.md ✅ (sem dependência da camada Web)
 Itens TODO pendentes: nenhum
 -->
 
@@ -41,19 +44,30 @@ intenção e das regras de negócio no mesmo idioma das specs que as originaram,
 reduzindo perda de contexto na tradução entre documento e código.
 
 ### II. Arquitetura em Camadas
-O projeto DEVE ser organizado nas camadas Domain, Application, Infrastructure e Api,
-com dependências apontando sempre para dentro (Api → Application/Infrastructure →
-Application → Domain; Infrastructure → Application/Domain). Regras de negócio DEVEM
-residir exclusivamente em Domain e Application. Controllers na camada Api SÃO
-PROIBIDOS de conter lógica de negócio, validação de regra de domínio, cálculos ou
-decisões condicionais de negócio — sua responsabilidade é limitada a orquestração
-HTTP (roteamento, binding, chamada ao caso de uso, tradução de resultado em resposta
-HTTP). A camada Infrastructure contém apenas detalhes técnicos (persistência, acesso
-a dados via EF Core, integrações externas) e implementa interfaces definidas em
-Domain/Application.
+O projeto DEVE ser organizado nas camadas Domain, Application, Infrastructure, Api e
+Web, com dependências apontando sempre para dentro (Web → Api, consumida como cliente
+HTTP; Api → Application/Infrastructure → Application → Domain; Infrastructure →
+Application/Domain). Regras de negócio DEVEM residir exclusivamente em Domain e
+Application. Controllers na camada Api SÃO PROIBIDOS de conter lógica de negócio,
+validação de regra de domínio, cálculos ou decisões condicionais de negócio — sua
+responsabilidade é limitada a orquestração HTTP (roteamento, binding, chamada ao caso
+de uso, tradução de resultado em resposta HTTP). A camada Infrastructure contém apenas
+detalhes técnicos (persistência, acesso a dados via EF Core, integrações externas) e
+implementa interfaces definidas em Domain/Application. A camada Web é o projeto
+Blazor que consome exclusivamente a Web API (nunca Domain, Application ou
+Infrastructure diretamente) e É PROIBIDA de conter regra de negócio, validação de
+regra de domínio ou qualquer decisão que duplique lógica já aplicada pela Api. A Web
+API é sempre a fonte da verdade das regras de negócio e de validação. Feedback
+visual na Web (ex.: borda vermelha em campo inválido, mensagens de erro exibidas ao
+usuário) DEVE apenas espelhar, de forma declarativa, as regras e mensagens já
+impostas pela Web API — nunca redefinir, flexibilizar ou substituir essas regras —
+e DEVE ser tratado como validação de experiência do usuário (feedback antecipado),
+nunca como a validação autoritativa, que ocorre sempre no servidor.
 **Racional**: a separação de camadas mantém as regras de negócio testáveis de forma
 isolada, independentes de framework web ou banco de dados, e evita que a aplicação
-Web API se torne o lugar de decisões que deveriam ser parte do domínio.
+Web API ou a interface Web se tornem o lugar de decisões que deveriam ser parte do
+domínio; manter a Web API como única fonte da verdade evita divergência de regras
+entre cliente e servidor, um risco comum quando a UI reimplementa validações.
 
 ### III. Qualidade de Código (SOLID e Clean Code)
 Todo código produzido DEVE seguir os princípios SOLID e as práticas de Clean Code.
@@ -105,12 +119,14 @@ API por clientes e evita o vazamento de informações sensíveis de implementaç
 ## Stack Tecnológica
 
 A aplicação DEVE ser construída em .NET 10, usando C# 14, expondo uma ASP.NET Core
-Web API. O acesso a dados DEVE ser feito via Entity Framework Core 10. O banco de
-dados relacional utilizado em cada ambiente (exceto testes de integração, regidos
-pelo Princípio IV) é definido no plano (`plan.md`) de cada feature, não nesta
-constituição, para permitir que o plano avalie o contexto específico da feature.
-Qualquer alteração de versão major do framework (.NET) ou da linguagem (C#) DEVE ser
-tratada como uma emenda a esta constituição.
+Web API. O acesso a dados DEVE ser feito via Entity Framework Core 10. A interface
+web DEVE ser construída em Blazor sobre .NET 10, como projeto Web separado, consumindo
+exclusivamente a Web API via HTTP (nunca acesso direto a Domain, Application ou
+Infrastructure). O banco de dados relacional utilizado em cada ambiente (exceto testes
+de integração, regidos pelo Princípio IV) é definido no plano (`plan.md`) de cada
+feature, não nesta constituição, para permitir que o plano avalie o contexto
+específico da feature. Qualquer alteração de versão major do framework (.NET) ou da
+linguagem (C#) DEVE ser tratada como uma emenda a esta constituição.
 
 ## Fluxo de Desenvolvimento (Spec-Driven Development)
 
@@ -141,10 +157,12 @@ do documento e da seção de versionamento abaixo.
 - PATCH: correções de redação, esclarecimentos ou ajustes não semânticos.
 
 **Revisão de conformidade**: a cada feature implementada via `/speckit-implement`,
-DEVE ser verificado que nenhuma regra de negócio foi colocada em um controller, que
-testes unitários cobrem as regras de negócio novas, que testes de integração usam
-banco real em container, e que erros são retornados no padrão ProblemDetails.
-Violações encontradas DEVEM ser corrigidas antes de a feature ser considerada
-concluída; exceções DEVEM ser justificadas explicitamente no plano da feature.
+DEVE ser verificado que nenhuma regra de negócio foi colocada em um controller ou no
+projeto Web, que validações visuais na Web apenas espelham regras já impostas pela
+Web API, que testes unitários cobrem as regras de negócio novas, que testes de
+integração usam banco real em container, e que erros são retornados no padrão
+ProblemDetails. Violações encontradas DEVEM ser corrigidas antes de a feature ser
+considerada concluída; exceções DEVEM ser justificadas explicitamente no plano da
+feature.
 
-**Version**: 1.1.0 | **Ratified**: 2026-12-16 | **Last Amended**: 2026-12-16
+**Version**: 1.2.0 | **Ratified**: 2026-12-16 | **Last Amended**: 2026-12-16

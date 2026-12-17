@@ -1,0 +1,424 @@
+# Especificação de Feature: Cadastro de Clientes
+
+**Branch da Feature**: `001-cadastro-clientes`
+
+**Criada em**: 2026-12-16
+
+**Status**: Rascunho
+
+**Entrada**: Descrição do usuário: "Cadastro de clientes. Como usuário, quero cadastrar clientes e consultá-los por uma interface web, para ter os dados de contato sempre à mão. Dados: nome completo, CPF, e-mail e data de nascimento. Endereços: o cliente pode ter vários endereços; um deles deve ser marcado como principal. O endereço deve ser válido conforme fontes oficiais (CEP dos Correios e município/UF do IBGE). Telefones: o cliente pode ter vários telefones; um deles deve ser marcado como contato principal. Cada telefone pode indicar se é usado em aplicativo de mensagem: WhatsApp, Telegram ou outro. Regras: nome, CPF e e-mail são obrigatórios; CPF deve ser válido e não pode se repetir; e-mail deve ter formato válido. Validação na tela: ao tentar salvar, cada campo obrigatório não preenchido ou inválido deve ficar com a borda avermelhada e exibir uma mensagem indicando o problema. Consulta: listar todos e buscar por nome ou CPF. Fora do escopo: editar e excluir clientes; autenticação (será uma feature separada)."
+
+## Cenários de Usuário e Testes *(obrigatório)*
+
+### História de Usuário 1 - Cadastrar um cliente pela tela web (Prioridade: P1)
+
+Como usuário, quero preencher na tela web o nome completo, o CPF, o e-mail e a data de
+nascimento de um cliente e salvá-lo, recebendo na própria tela a indicação clara de
+qualquer campo que esteja faltando ou inválido, para registrar o cliente sem precisar
+adivinhar o que o sistema espera.
+
+**Por que esta prioridade**: é a razão de existir da feature. Sem o cadastro não há base
+de clientes e nenhuma outra história tem sentido. Entregue sozinha já gera valor: a
+empresa deixa de depender de planilhas e anotações avulsas e passa a ter um cadastro com
+CPF único e validado.
+
+**Teste Independente**: pode ser testada integralmente abrindo a tela de cadastro,
+preenchendo os dados de um cliente novo, salvando e confirmando que o cliente foi
+registrado; e, separadamente, tentando salvar com campos vazios ou inválidos e conferindo
+a sinalização visual e as mensagens na própria tela.
+
+**Cenários de Aceite**:
+
+1. **Dado** que não existe cliente cadastrado com o CPF informado, **Quando** o usuário
+   preenche nome completo, CPF, e-mail e data de nascimento válidos e aciona salvar,
+   **Então** o cliente é registrado e o usuário recebe a confirmação de que o cadastro
+   foi concluído.
+2. **Dado** um formulário de cadastro com nome, CPF e e-mail vazios, **Quando** o usuário
+   aciona salvar, **Então** nenhum cliente é registrado e os três campos ficam com a
+   borda avermelhada, cada um exibindo a mensagem de que o preenchimento é obrigatório.
+3. **Dado** um formulário com CPF estruturalmente inválido, **Quando** o usuário aciona
+   salvar, **Então** nenhum cliente é registrado e o campo CPF fica com a borda
+   avermelhada exibindo a mensagem de que o CPF é inválido.
+4. **Dado** que já existe um cliente cadastrado com o CPF informado, **Quando** o usuário
+   aciona salvar, **Então** nenhum cliente novo é registrado, o campo CPF fica com a borda
+   avermelhada exibindo a mensagem de que já existe cliente com aquele CPF, e os demais
+   dados preenchidos permanecem no formulário.
+5. **Dado** um formulário com e-mail em formato inválido, **Quando** o usuário aciona
+   salvar, **Então** nenhum cliente é registrado e o campo e-mail fica com a borda
+   avermelhada exibindo a mensagem de que o formato é inválido.
+6. **Dado** um formulário com vários campos obrigatórios inválidos ao mesmo tempo,
+   **Quando** o usuário aciona salvar, **Então** todos os campos com problema são
+   sinalizados simultaneamente, e não apenas o primeiro.
+7. **Dado** um campo que foi sinalizado em vermelho, **Quando** o usuário corrige o valor
+   e aciona salvar novamente, **Então** a sinalização e a mensagem daquele campo
+   desaparecem.
+8. **Dado** um formulário preenchido sem data de nascimento, **Quando** o usuário aciona
+   salvar, **Então** o cliente é registrado normalmente, pois a data de nascimento não é
+   obrigatória.
+
+---
+
+### História de Usuário 2 - Consultar e localizar clientes (Prioridade: P2)
+
+Como usuário, quero listar todos os clientes cadastrados, buscá-los por nome ou CPF e
+abrir os dados completos de um deles, para ter os dados de contato à mão durante um
+atendimento.
+
+**Por que esta prioridade**: é o que cumpre o objetivo declarado ("ter os dados de
+contato sempre à mão"). Sem ela o cadastro é um depósito de dados que ninguém consegue
+usar. Vem depois do cadastro apenas porque sem registros não há o que consultar.
+
+**Teste Independente**: pode ser testada cadastrando alguns clientes com nomes e CPFs
+distintos e verificando que a listagem os apresenta, que a busca por trecho do nome e por
+CPF retorna exatamente os clientes esperados, e que a abertura de um cliente mostra todos
+os seus dados.
+
+**Cenários de Aceite**:
+
+1. **Dado** que existem clientes cadastrados, **Quando** o usuário abre a tela de
+   consulta, **Então** o sistema apresenta os clientes de forma paginada, em ordem
+   alfabética por nome completo, informando o total de clientes encontrados.
+2. **Dado** que existem clientes cadastrados, **Quando** o usuário busca por um trecho do
+   nome, **Então** o sistema apresenta apenas os clientes cujo nome completo contém aquele
+   trecho, ignorando diferenças entre maiúsculas, minúsculas e acentuação.
+3. **Dado** que existe um cliente com determinado CPF, **Quando** o usuário busca por esse
+   CPF, **Então** o sistema apresenta aquele cliente, aceitando o CPF digitado com ou sem
+   pontuação.
+4. **Dado** um cliente apresentado na listagem, **Quando** o usuário abre esse cliente,
+   **Então** o sistema apresenta seus dados completos, incluindo todos os endereços e
+   telefones, com o endereço principal e o telefone principal identificados.
+5. **Dado** um critério de busca que não corresponde a nenhum cliente, **Quando** o
+   usuário realiza a busca, **Então** o sistema apresenta uma listagem vazia com a
+   indicação de que nenhum cliente foi encontrado, sem erro.
+6. **Dado** que nenhum cliente foi cadastrado ainda, **Quando** o usuário abre a tela de
+   consulta, **Então** o sistema apresenta uma listagem vazia com a indicação de que não
+   há clientes cadastrados, sem erro.
+
+---
+
+### História de Usuário 3 - Registrar vários telefones do cliente (Prioridade: P3)
+
+Como usuário, quero informar, no cadastro do cliente, vários telefones, marcando um deles
+como contato principal e indicando em quais aplicativos de mensagem cada número é usado,
+para saber por onde falar com o cliente e qual é o canal preferencial.
+
+**Por que esta prioridade**: enriquece bastante os dados de contato, mas o cadastro e a
+consulta já entregam valor sem ela — um cliente pode ser registrado e localizado antes de
+esta história existir.
+
+**Teste Independente**: pode ser testada cadastrando um cliente com dois ou mais
+telefones, um marcado como principal e com aplicativos de mensagem distintos, e
+verificando na consulta que todos os telefones aparecem com suas marcações.
+
+**Cenários de Aceite**:
+
+1. **Dado** um cadastro em preenchimento, **Quando** o usuário adiciona dois ou mais
+   telefones e marca um deles como contato principal, **Então** o cliente é registrado com
+   todos os telefones informados e com a marcação de principal preservada.
+2. **Dado** um cadastro com dois ou mais telefones e nenhum marcado como principal,
+   **Quando** o usuário aciona salvar, **Então** nenhum cliente é registrado e a seção de
+   telefones é sinalizada em vermelho com a mensagem de que um telefone deve ser marcado
+   como contato principal.
+3. **Dado** um cadastro em que um telefone já está marcado como principal, **Quando** o
+   usuário marca outro telefone como principal, **Então** a marcação anterior é removida
+   automaticamente, permanecendo exatamente um telefone principal.
+4. **Dado** um telefone sendo informado, **Quando** o usuário indica que ele é usado em
+   WhatsApp e em Telegram, **Então** ambas as indicações são registradas para aquele
+   telefone.
+5. **Dado** um telefone sendo informado, **Quando** o usuário indica o aplicativo "outro",
+   **Então** o sistema exige o nome do aplicativo e o registra junto ao telefone.
+6. **Dado** um telefone com número em formato inválido, **Quando** o usuário aciona
+   salvar, **Então** nenhum cliente é registrado e aquele telefone é sinalizado em
+   vermelho com a mensagem de que o número é inválido.
+7. **Dado** um cadastro sem nenhum telefone informado, **Quando** o usuário aciona salvar,
+   **Então** o cliente é registrado normalmente, pois telefones não são obrigatórios.
+8. **Dado** um telefone adicionado por engano, **Quando** o usuário o remove antes de
+   salvar, **Então** o telefone não é registrado e, se ele era o principal, o sistema
+   volta a exigir a marcação de um telefone principal entre os restantes.
+
+---
+
+### História de Usuário 4 - Registrar vários endereços validados do cliente (Prioridade: P4)
+
+Como usuário, quero informar, no cadastro do cliente, vários endereços, marcando um deles
+como principal, e quero que o sistema confira cada endereço contra as fontes oficiais de
+CEP e de municípios, para ter endereços confiáveis e sem erro de digitação.
+
+**Por que esta prioridade**: é a parte mais complexa (depende de fontes externas) e a
+última necessária para o objetivo da feature. O cadastro, a consulta e os telefones
+entregam valor sem ela.
+
+**Teste Independente**: pode ser testada cadastrando um cliente com dois endereços, um
+marcado como principal, verificando que um CEP válido preenche e confirma o endereço, que
+um CEP inexistente é recusado, e que na consulta ambos os endereços aparecem com a
+marcação de principal.
+
+**Cenários de Aceite**:
+
+1. **Dado** um cadastro em preenchimento, **Quando** o usuário informa um CEP existente na
+   fonte oficial dos Correios, **Então** o sistema apresenta o logradouro, o bairro, o
+   município e a UF correspondentes àquele CEP para conferência do usuário.
+2. **Dado** um CEP que não existe na fonte oficial, **Quando** o usuário aciona salvar,
+   **Então** nenhum cliente é registrado e o campo CEP é sinalizado em vermelho com a
+   mensagem de que o CEP não foi encontrado.
+3. **Dado** um endereço cujo município e UF não correspondem a um município existente na
+   fonte oficial do IBGE, **Quando** o usuário aciona salvar, **Então** nenhum cliente é
+   registrado e os campos município e UF são sinalizados em vermelho com a mensagem de que
+   a combinação não é válida.
+4. **Dado** um endereço cujo município e UF divergem dos retornados pela fonte oficial
+   para o CEP informado, **Quando** o usuário aciona salvar, **Então** nenhum cliente é
+   registrado e o sistema sinaliza a divergência entre o CEP e o município informado.
+5. **Dado** um cadastro em preenchimento, **Quando** o usuário adiciona dois ou mais
+   endereços e marca um deles como principal, **Então** o cliente é registrado com todos os
+   endereços informados e com a marcação de principal preservada.
+6. **Dado** um cadastro com dois ou mais endereços e nenhum marcado como principal,
+   **Quando** o usuário aciona salvar, **Então** nenhum cliente é registrado e a seção de
+   endereços é sinalizada em vermelho com a mensagem de que um endereço deve ser marcado
+   como principal.
+7. **Dado** um cadastro em que um endereço já está marcado como principal, **Quando** o
+   usuário marca outro endereço como principal, **Então** a marcação anterior é removida
+   automaticamente, permanecendo exatamente um endereço principal.
+8. **Dado** um endereço com CEP válido e sem o número do imóvel, **Quando** o usuário
+   aciona salvar, **Então** nenhum cliente é registrado e o campo número é sinalizado em
+   vermelho, exceto quando o usuário tiver indicado que o endereço não possui número.
+9. **Dado** que a fonte oficial de consulta está indisponível, **Quando** o usuário aciona
+   salvar com um endereço informado, **Então** nenhum cliente é registrado e o sistema
+   informa que não foi possível confirmar o endereço no momento e que a operação deve ser
+   tentada novamente.
+10. **Dado** um cadastro sem nenhum endereço informado, **Quando** o usuário aciona salvar,
+    **Então** o cliente é registrado normalmente, pois endereços não são obrigatórios.
+
+---
+
+### Casos de Borda
+
+- O que acontece quando o mesmo CPF é informado com formatações diferentes (`123.456.789-09`
+  e `12345678909`)? É tratado como o mesmo CPF, e o segundo cadastro é recusado por
+  duplicidade.
+- O que acontece quando dois cadastros com o mesmo CPF são salvos ao mesmo tempo? Apenas
+  um cliente é registrado; o outro é recusado por duplicidade, com o CPF sinalizado em
+  vermelho.
+- O que acontece quando o nome completo é informado apenas com espaços em branco? É
+  tratado como nome não preenchido e o campo é sinalizado em vermelho.
+- O que acontece quando o nome excede o tamanho máximo permitido? Não acontece nada. O
+  cadastro é limitado ao tamanho máximo do campo.
+- O que acontece quando dois clientes diferentes informam o mesmo e-mail ou o mesmo
+  telefone? O cadastro é aceito — apenas o CPF é único na base.
+- O que acontece quando a data de nascimento informada está no futuro? O campo é
+  sinalizado em vermelho com a mensagem de que a data é inválida.
+- O que acontece quando o mesmo número de telefone é informado duas vezes para o mesmo
+  cliente? O telefone repetido é sinalizado em vermelho com a mensagem de que já foi
+  informado.
+- O que acontece quando há exatamente um telefone (ou endereço) informado e ele não foi
+  marcado como principal? O sistema o marca como principal automaticamente, por ser o
+  único.
+- O que acontece quando o usuário informa o aplicativo de mensagem "outro" sem dizer qual?
+  O campo do nome do aplicativo é sinalizado em vermelho.
+- O que acontece quando o CEP é informado com menos dígitos do que o esperado? O campo CEP
+  é sinalizado em vermelho com a mensagem de formato inválido, sem consulta à fonte
+  oficial.
+- O que acontece quando o usuário pede uma página da listagem além da última? O sistema
+  apresenta uma listagem vazia, informando o total de clientes encontrados.
+- O que acontece quando a busca por nome é feita com acentuação diferente da cadastrada
+  (`Jose` para "José")? O cliente é encontrado — a busca ignora acentuação.
+- O que acontece quando o usuário aciona salvar duas vezes seguidas rapidamente? Apenas um
+  cliente é registrado.
+
+## Requisitos *(obrigatório)*
+
+### Requisitos Funcionais
+
+#### Cadastro do cliente
+
+- **FR-001**: O sistema DEVE oferecer uma tela web para o cadastro de um novo cliente com
+  os dados: nome completo, CPF, e-mail e data de nascimento.
+- **FR-002**: O sistema DEVE exigir nome completo, CPF e e-mail como dados obrigatórios, e
+  DEVE tratar a data de nascimento como dado opcional.
+- **FR-003**: O sistema DEVE recusar o cadastro quando o CPF informado não for um CPF
+  estruturalmente válido (quantidade de dígitos e dígitos verificadores).
+- **FR-004**: O sistema DEVE garantir que não existam dois clientes com o mesmo CPF,
+  comparando os CPFs pelos seus dígitos, independentemente da formatação informada.
+- **FR-005**: O sistema DEVE recusar o cadastro quando o e-mail não estiver em formato
+  válido.
+- **FR-006**: O sistema DEVE recusar o cadastro quando a data de nascimento informada for
+  posterior à data atual.
+- **FR-007**: O sistema DEVE tratar o nome completo informado apenas com espaços em branco
+  como não preenchido.
+- **FR-008**: O sistema DEVE limitar o nome completo ao tamanho máximo do campo (200
+  caracteres), impedindo a digitação além desse limite em vez de recusar o cadastro.
+- **FR-009**: O sistema DEVE atribuir a cada cliente cadastrado um identificador único e
+  imutável.
+- **FR-010**: O sistema DEVE registrar a data e hora em que cada cliente foi cadastrado.
+- **FR-011**: O sistema DEVE garantir que o acionamento repetido de salvar para o mesmo
+  preenchimento registre um único cliente.
+- **FR-012**: O sistema DEVE persistir os clientes de forma durável, de modo que
+  permaneçam disponíveis após reinicializações da aplicação.
+
+#### Validação na tela
+
+- **FR-013**: Ao tentar salvar, o sistema DEVE apresentar com borda avermelhada todo campo
+  obrigatório não preenchido ou com valor inválido.
+- **FR-014**: Ao tentar salvar, o sistema DEVE exibir, junto de cada campo sinalizado, uma
+  mensagem indicando o problema específico daquele campo.
+- **FR-015**: O sistema DEVE sinalizar simultaneamente todos os campos com problema de uma
+  mesma tentativa de salvar, e não apenas o primeiro encontrado.
+- **FR-016**: O sistema DEVE remover a sinalização e a mensagem de um campo assim que o
+  valor corrigido for aceito.
+- **FR-017**: Quando o cadastro for recusado, o sistema DEVE preservar na tela os dados já
+  preenchidos pelo usuário, incluindo telefones e endereços adicionados.
+- **FR-018**: O sistema DEVE confirmar ao usuário, na tela, quando o cadastro for
+  concluído com sucesso.
+
+#### Telefones
+
+- **FR-019**: O sistema DEVE permitir que um cliente tenha vários telefones, e DEVE tratar
+  os telefones como dado opcional do cliente.
+- **FR-020**: O sistema DEVE exigir que, havendo ao menos um telefone informado,
+  exatamente um deles esteja marcado como contato principal.
+- **FR-021**: O sistema DEVE marcar automaticamente como contato principal o telefone
+  informado quando ele for o único.
+- **FR-022**: O sistema DEVE remover automaticamente a marcação de principal do telefone
+  anterior quando o usuário marcar outro telefone como principal.
+- **FR-023**: O sistema DEVE recusar o cadastro quando um número de telefone informado não
+  estiver em formato válido.
+- **FR-024**: O sistema DEVE recusar o cadastro quando o mesmo número de telefone for
+  informado mais de uma vez para o mesmo cliente.
+- **FR-025**: O sistema DEVE permitir indicar, para cada telefone, em quais aplicativos de
+  mensagem o número é usado, entre WhatsApp, Telegram e "outro", admitindo mais de um
+  aplicativo por telefone e nenhum aplicativo.
+- **FR-026**: O sistema DEVE exigir o nome do aplicativo quando a indicação "outro" for
+  selecionada para um telefone.
+- **FR-027**: Usuários DEVEM conseguir remover, antes de salvar, um telefone adicionado por
+  engano.
+
+#### Endereços
+
+- **FR-028**: O sistema DEVE permitir que um cliente tenha vários endereços, e DEVE tratar
+  os endereços como dado opcional do cliente.
+- **FR-029**: O sistema DEVE exigir que, havendo ao menos um endereço informado,
+  exatamente um deles esteja marcado como principal.
+- **FR-030**: O sistema DEVE marcar automaticamente como principal o endereço informado
+  quando ele for o único.
+- **FR-031**: O sistema DEVE remover automaticamente a marcação de principal do endereço
+  anterior quando o usuário marcar outro endereço como principal.
+- **FR-032**: O sistema DEVE registrar, para cada endereço: CEP, logradouro, número,
+  complemento, bairro, município e UF, sendo o complemento o único dado opcional.
+- **FR-033**: O sistema DEVE permitir indicar que um endereço não possui número, caso em
+  que o número deixa de ser exigido.
+- **FR-034**: O sistema DEVE recusar o cadastro quando o CEP informado não existir na fonte
+  oficial dos Correios.
+- **FR-035**: O sistema DEVE recusar o cadastro quando a combinação de município e UF
+  informada não existir na fonte oficial de municípios do IBGE.
+- **FR-036**: O sistema DEVE recusar o cadastro quando o município ou a UF informados
+  divergirem dos correspondentes ao CEP na fonte oficial.
+- **FR-037**: O sistema DEVE apresentar ao usuário, a partir do CEP informado, o
+  logradouro, o bairro, o município e a UF obtidos da fonte oficial, para conferência.
+- **FR-038**: O sistema DEVE recusar o cadastro e informar a indisponibilidade quando não
+  for possível consultar as fontes oficiais, sem registrar endereço não confirmado.
+- **FR-039**: O sistema DEVE validar o formato do CEP antes de consultar a fonte oficial, e
+  DEVE sinalizar o campo sem realizar a consulta quando o formato for inválido.
+- **FR-040**: Usuários DEVEM conseguir remover, antes de salvar, um endereço adicionado por
+  engano.
+
+#### Consulta
+
+- **FR-041**: Usuários DEVEM conseguir listar, de forma paginada, todos os clientes
+  cadastrados, ordenados alfabeticamente por nome completo.
+- **FR-042**: Usuários DEVEM conseguir buscar clientes por trecho do nome completo,
+  desconsiderando diferenças de maiúsculas, minúsculas e acentuação.
+- **FR-043**: Usuários DEVEM conseguir buscar um cliente por CPF, aceitando o valor
+  digitado com ou sem pontuação.
+- **FR-044**: O sistema DEVE informar, junto da listagem, o total de clientes que atendem
+  ao critério de busca, para permitir a navegação entre páginas.
+- **FR-045**: Usuários DEVEM conseguir abrir um cliente da listagem e visualizar todos os
+  seus dados, incluindo a lista completa de endereços e de telefones.
+- **FR-046**: O sistema DEVE identificar visualmente, na visualização do cliente, qual é o
+  endereço principal e qual é o telefone principal.
+- **FR-047**: O sistema DEVE apresentar uma indicação própria de "nenhum resultado" quando
+  a listagem ou a busca não retornar clientes, em vez de uma tela vazia sem explicação.
+
+### Entidades Principais *(incluir se a feature envolve dados)*
+
+- **Cliente**: pessoa física registrada na base. Possui identificador único e imutável,
+  nome completo, CPF (único na base), e-mail, data de nascimento (opcional) e a data/hora
+  do cadastro. Pode ter vários endereços e vários telefones. Nesta feature, um cliente,
+  uma vez cadastrado, não é alterado nem removido.
+- **Endereço**: localização associada a um cliente, confirmada contra as fontes oficiais.
+  Composto por CEP, logradouro, número (ou a indicação de que não possui número),
+  complemento (opcional), bairro, município e UF. Exatamente um endereço do cliente é o
+  principal.
+- **Telefone**: número de contato associado a um cliente. Exatamente um telefone do
+  cliente é o contato principal. Um telefone pode estar associado a nenhum ou a vários
+  aplicativos de mensagem.
+- **Aplicativo de mensagem**: indicação, em um telefone, de que o número é usado em
+  WhatsApp, Telegram ou outro aplicativo — neste último caso acompanhado do nome do
+  aplicativo.
+
+## Critérios de Sucesso *(obrigatório)*
+
+### Resultados Mensuráveis
+
+- **SC-001**: um usuário conclui o cadastro de um cliente com um endereço e um telefone em
+  menos de 3 minutos, contados da abertura da tela até a confirmação do cadastro.
+- **SC-002**: 90% dos usuários concluem o cadastro de um cliente na primeira tentativa de
+  salvar, sem recusa por erro de preenchimento, em um teste de usabilidade com usuários
+  reais.
+- **SC-003**: em 100% das recusas, o usuário identifica quais campos precisa corrigir
+  apenas pela sinalização e pelas mensagens na tela, sem consultar documentação ou
+  suporte.
+- **SC-004**: 95% das listagens e buscas apresentam o resultado em menos de 1 segundo, com
+  10.000 clientes cadastrados na base.
+- **SC-005**: a conferência do endereço a partir do CEP é apresentada ao usuário em menos
+  de 2 segundos em 95% das vezes.
+- **SC-006**: 100% das tentativas de cadastrar um cliente com CPF já existente são
+  recusadas — ao final de um teste com 1.000 cadastros concorrentes do mesmo CPF, existe
+  exatamente um cliente na base.
+- **SC-007**: 100% dos endereços registrados na base correspondem a um CEP existente e a
+  um município/UF existentes nas fontes oficiais, verificado por auditoria da base.
+- **SC-008**: 100% dos clientes que possuem ao menos um endereço têm exatamente um
+  endereço principal, e o mesmo vale para telefones, verificado por auditoria da base.
+- **SC-009**: um usuário localiza um cliente específico por nome ou CPF em menos de 30
+  segundos a partir da tela de consulta.
+- **SC-010**: o sistema atende 100 usuários usando o cadastro e a consulta simultaneamente
+  sem degradação perceptível no tempo de resposta.
+
+## Premissas
+
+- **Escopo**: a feature contempla apenas **cadastrar** e **consultar** clientes. Editar e
+  excluir clientes estão fora do escopo por decisão explícita do solicitante. Por
+  consequência, endereços e telefones só podem ser informados, marcados como principais ou
+  removidos **durante o preenchimento do cadastro**, antes de salvar — depois de salvo, o
+  cliente não é alterado. Não existe inativação nem campo de situação do cliente, pois
+  isso exigiria alterar um cliente já cadastrado.
+- **Autenticação e autorização** estão fora do escopo e serão uma feature separada. Esta
+  feature assume que o acesso é feito por usuários já identificados por outro meio e não
+  impõe nenhuma restrição de permissão.
+- **Obrigatoriedade**: a descrição enumerou nome, CPF e e-mail como os únicos dados
+  obrigatórios. Assume-se, portanto, que é possível cadastrar um cliente **sem nenhum
+  endereço e sem nenhum telefone**. A exigência de "um deles marcado como principal" é
+  interpretada como condicional: vale quando houver ao menos um item na lista.
+- **Pessoa física**: a descrição cita CPF e data de nascimento, portanto o cadastro atende
+  apenas pessoas físicas. CNPJ e dados de pessoa jurídica não fazem parte desta feature.
+- **Validação do CPF** é estrutural (dígitos verificadores). Não há consulta à Receita
+  Federal para confirmar a existência do CPF nem sua situação cadastral.
+- **Validação do e-mail** é de formato. Não há envio de mensagem de confirmação nem
+  verificação de que a caixa postal existe.
+- **Fontes oficiais**: a consulta de CEP (Correios) e de municípios/UF (IBGE) é tratada
+  como dependência externa obrigatória. Como a descrição afirma que "o endereço deve ser
+  válido conforme fontes oficiais", assume-se que um endereço **não confirmado nunca é
+  gravado** — se a fonte estiver indisponível, o cadastro é recusado com a orientação de
+  tentar novamente, em vez de ser aceito como não verificado.
+- **Unicidade**: apenas o CPF é único na base. E-mail e telefone podem se repetir entre
+  clientes (casos reais: familiares que compartilham contato).
+- **Campos do endereço** (CEP, logradouro, número, complemento, bairro, município, UF)
+  seguem o padrão usual de endereçamento brasileiro; a descrição citou explicitamente
+  apenas CEP, município e UF.
+- **Formato do telefone**: assume-se número brasileiro, fixo ou móvel, com DDD. Código de
+  país e ramal não fazem parte desta feature.
+- A **data de nascimento** é opcional por não constar na lista de campos obrigatórios da
+  descrição.
+- Não há importação em massa, exportação de relatórios, integração com CRM nem histórico
+  de alterações nesta feature.
+- **LGPD**: os dados cadastrados são dados pessoais. Esta feature assume a coleta e o
+  armazenamento mínimos descritos acima; gestão de consentimento, anonimização e
+  atendimento a pedidos de titular não fazem parte desta feature.
