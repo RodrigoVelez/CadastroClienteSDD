@@ -1,25 +1,30 @@
 <!--
 Sync Impact Report
-Version change: 1.2.0 → 1.3.0
-Tipo de bump: MINOR (adição de um novo princípio — VII. Auditoria de Entidades
-  Persistidas — que impõe campos de auditoria obrigatórios em toda entidade persistida.
-  Não é MAJOR porque nenhum princípio existente foi removido ou teve seu significado
-  invertido; os demais princípios foram mantidos integralmente.)
-Princípios modificados: nenhum
-Princípios adicionados:
-  - VII. Auditoria de Entidades Persistidas (campos CriadoEm e AlteradoEm obrigatórios,
-    preenchidos automaticamente pelo sistema, sempre em UTC)
+Version change: 1.3.0 → 2.0.0
+Tipo de bump: MAJOR (redefinição incompatível do Princípio VII. O escopo dos campos de
+  auditoria passa de "toda entidade persistida" para "entidade raiz do agregado":
+  entidades filhas que antes DEVIAM expor CriadoEm/AlteradoEm agora NÃO DEVEM expô-los,
+  e alterações nelas passam a atualizar o AlteradoEm da raiz. Modelos de dados e
+  migrations criados sob a v1.3.0 ficam fora de conformidade, o que caracteriza quebra
+  de compatibilidade de governança.)
+Princípios modificados:
+  - VII. Auditoria de Entidades Persistidas → VII. Auditoria de Agregados Persistidos
+    (campos de auditoria restritos à entidade raiz do agregado; alteração em entidade
+    filha atualiza o AlteradoEm da raiz)
+Princípios adicionados: nenhum
 Princípios removidos: nenhum
 Seções adicionadas: nenhuma
 Seções modificadas:
-  - Governance → Revisão de conformidade (inclui verificação dos campos de auditoria)
+  - Governance → Revisão de conformidade (verificação ajustada para raiz de agregado)
 Seções removidas: nenhuma
 Templates verificados quanto à consistência:
   - .specify/templates/plan-template.md ✅ (Constitution Check genérico, compatível)
   - .specify/templates/spec-template.md ✅ (sem dependência de campos de auditoria)
   - .specify/templates/tasks-template.md ✅ (sem dependência de campos de auditoria)
 Artefatos de feature a revisar (fora do escopo deste comando):
-  - specs/001-cadastro-clientes/data-model.md ⚠ (verificar presença de CriadoEm/AlteradoEm)
+  - specs/001-cadastro-clientes/spec.md ⚠ (remover CriadoEm/AlteradoEm de Endereço e
+    Telefone, se presentes; manter apenas em Cliente)
+  - specs/001-cadastro-clientes/data-model.md ⚠ (mesma verificação)
 Itens TODO pendentes: nenhum
 -->
 
@@ -115,20 +120,28 @@ Api.
 **Racional**: um contrato de erro consistente (ProblemDetails) facilita o consumo da
 API por clientes e evita o vazamento de informações sensíveis de implementação.
 
-### VII. Auditoria de Entidades Persistidas
-Toda entidade persistida DEVE possuir os campos de auditoria `CriadoEm` e `AlteradoEm`,
-preenchidos automaticamente pelo sistema e sempre armazenados em UTC. `CriadoEm` DEVE
-ser preenchido no momento da criação do registro e NUNCA mais alterado. `AlteradoEm`
-DEVE ser nulo na criação e DEVE ser atualizado a cada alteração do registro. O
-preenchimento desses campos É PROIBIDO de depender de entrada do cliente: valores
-enviados em requisições para `CriadoEm` ou `AlteradoEm` DEVEM ser ignorados. A
-obtenção do instante atual DEVE ser feita através de uma abstração de tempo
-injetável, para permitir verificação determinística em testes.
-**Racional**: rastrear quando um registro foi criado e quando foi alterado pela última
-vez é requisito transversal de diagnóstico e auditoria; centralizar o preenchimento no
-sistema (e não no cliente) garante que os valores sejam confiáveis e não falsificáveis,
-e armazenar em UTC elimina ambiguidade de fuso horário entre ambientes; a abstração de
-tempo torna a regra testável, conforme exigido pelo Princípio IV.
+### VII. Auditoria de Agregados Persistidos
+Toda entidade raiz de agregado persistida DEVE possuir os campos de auditoria
+`CriadoEm` e `AlteradoEm`, preenchidos automaticamente pelo sistema e sempre
+armazenados em UTC. Entidades filhas de um agregado (ex.: endereços e telefones do
+cliente) NÃO DEVEM possuir esses campos; a auditoria do agregado é responsabilidade
+exclusiva de sua raiz. Qualquer alteração em entidade filha — inclusão, modificação ou
+remoção — DEVE atualizar o `AlteradoEm` da raiz do agregado. `CriadoEm` DEVE ser
+preenchido no momento da criação do agregado e NUNCA mais alterado. `AlteradoEm` DEVE
+ser nulo na criação e DEVE ser atualizado a cada alteração do agregado. O preenchimento
+desses campos É PROIBIDO de depender de entrada do cliente: valores enviados em
+requisições para `CriadoEm` ou `AlteradoEm` DEVEM ser ignorados. A obtenção do instante
+atual DEVE ser feita através de uma abstração de tempo injetável, para permitir
+verificação determinística em testes.
+**Racional**: rastrear quando um agregado foi criado e quando foi alterado pela última
+vez é requisito transversal de diagnóstico e auditoria; concentrar os campos na raiz
+evita duplicação de metadados em entidades que não têm ciclo de vida independente e
+preserva o agregado como unidade única de consistência, de modo que uma única consulta
+à raiz responde "quando este cliente mudou pela última vez" sem varrer suas filhas;
+centralizar o preenchimento no sistema (e não no cliente) garante que os valores sejam
+confiáveis e não falsificáveis, e armazenar em UTC elimina ambiguidade de fuso horário
+entre ambientes; a abstração de tempo torna a regra testável, conforme exigido pelo
+Princípio IV.
 
 ## Stack Tecnológica
 
@@ -175,9 +188,10 @@ DEVE ser verificado que nenhuma regra de negócio foi colocada em um controller 
 projeto Web, que validações visuais na Web apenas espelham regras já impostas pela
 Web API, que testes unitários cobrem as regras de negócio novas, que testes de
 integração usam banco real em container, que erros são retornados no padrão
-ProblemDetails, e que toda entidade persistida expõe `CriadoEm` e `AlteradoEm`
-preenchidos automaticamente em UTC conforme o Princípio VII. Violações encontradas DEVEM ser corrigidas antes de a feature ser
-considerada concluída; exceções DEVEM ser justificadas explicitamente no plano da
-feature.
+ProblemDetails, que toda raiz de agregado persistida expõe `CriadoEm` e `AlteradoEm`
+preenchidos automaticamente em UTC, que nenhuma entidade filha expõe esses campos e que
+alterações em entidades filhas atualizam o `AlteradoEm` da raiz, conforme o Princípio
+VII. Violações encontradas DEVEM ser corrigidas antes de a feature ser considerada
+concluída; exceções DEVEM ser justificadas explicitamente no plano da feature.
 
-**Version**: 1.3.0 | **Ratified**: 2026-12-16 | **Last Amended**: 2026-12-17
+**Version**: 2.0.0 | **Ratified**: 2026-12-16 | **Last Amended**: 2026-12-17
