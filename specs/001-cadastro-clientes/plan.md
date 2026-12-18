@@ -19,7 +19,15 @@ Web/Blazor) conforme a Constituição, persistindo em PostgreSQL 18 (via
 pelo CEP no ViaCEP (logradouro, bairro, município, UF) e o código IBGE do município é
 obtido sempre da API de localidades do IBGE, ignorando o campo `ibge` do ViaCEP; ambas as
 integrações têm timeout de 5s e, se qualquer parte da confirmação falhar — inclusive a
-obtenção do código IBGE —, o cadastro é recusado sem gravar nada. A auditoria
+obtenção do código IBGE —, o endereço é recusado sem gravar nada.
+
+A validação do endereço acontece em dois momentos (FR-040a/b/c): na tela, cada endereço é
+validado **no momento da inclusão na lista**, pelo endpoint de lookup de CEP — endereço
+reprovado não entra na lista e o motivo é exibido junto ao campo, sem afetar os demais
+endereços nem o restante do preenchimento; ao salvar, a Web envia apenas os endereços já
+validados e a Api **revalida todos** contra as fontes oficiais, sendo essa revalidação a
+fonte da verdade: se algum falhar, o salvamento é recusado por inteiro, indicando qual
+endereço falhou e por quê. A auditoria
 (`CreatedAt`/`UpdatedAt`, UTC, `UpdatedAt` anulável) existe apenas na raiz do agregado
 `Customer`. A Web API é a única fonte da verdade das regras de negócio, e a Web apenas
 espelha a sinalização visual e formata as datas para exibição.
@@ -57,7 +65,11 @@ cadastrados (SC-004); confirmação do endereço a partir do CEP em menos de 2s 
 vezes (SC-005); suportar 100 usuários simultâneos sem degradação perceptível (SC-010).
 
 **Constraints**: timeout de 5s para considerar ViaCEP/IBGE indisponíveis (FR-038,
-esclarecido na spec); nenhum endereço não confirmado é persistido, e nenhum endereço é
+esclarecido na spec); cada endereço é validado na inclusão pela tela, via lookup de CEP, e
+não entra na lista se reprovado (FR-040a); a Web envia apenas endereços já validados
+(FR-040b); a Api revalida todos os endereços no `POST` como fonte da verdade e recusa o
+salvamento indicando qual endereço falhou (FR-040c); nenhum endereço não confirmado é
+persistido, e nenhum endereço é
 gravado sem o código IBGE do município (FR-032); o código IBGE nunca trafega em respostas
 da Api nem aparece na interface (FR-032, FR-032a); datas de auditoria armazenadas e
 trafegadas em UTC, exibidas em `America/Sao_Paulo` no formato `dd/MM/yyyy HH:mm:ss`
@@ -65,7 +77,7 @@ trafegadas em UTC, exibidas em `America/Sao_Paulo` no formato `dd/MM/yyyy HH:mm:
 (nome 200, e-mail 254, logradouro/complemento/bairro 100, número do endereço 10 — FR-008,
 FR-008a).
 
-**Scale/Scope**: 4 histórias de usuário, 53 requisitos funcionais, 4 entidades
+**Scale/Scope**: 4 histórias de usuário, 56 requisitos funcionais, 4 entidades
 (`Customer`, `Address`, `Phone`, `PhoneMessagingApp` — ver
 [data-model.md](./data-model.md)), 2 integrações externas (ViaCEP, IBGE), sem autenticação
 (fora de escopo desta feature).
@@ -99,7 +111,9 @@ Os artefatos gerados foram conferidos contra os sete princípios:
   ([research.md](./research.md) seção 10), que é apresentação, não regra. ✅
 - **III**: nada no design força classes grandes ou duplicação; a resolução
   CEP → município/UF → código IBGE fica em um único caso de uso de Application reutilizado
-  pelo lookup de CEP e pelo cadastro. ✅
+  nos dois momentos de validação: o lookup de CEP, que autoriza a inclusão do endereço na
+  tela (FR-040a), e a revalidação de todos os endereços no `POST` (FR-040c). Nenhuma regra
+  de validação de endereço é reimplementada na Web. ✅
 - **IV**: [quickstart.md](./quickstart.md) documenta a execução dos testes com
   Testcontainers e `FakeTimeProvider`; nenhuma regra de negócio do design depende de
   infraestrutura não testável. ✅
@@ -108,7 +122,9 @@ Os artefatos gerados foram conferidos contra os sete princípios:
   Princípio VII e por FR-010a, ainda que nos fluxos desta feature ele nunca seja acionado
   (ver "Nota de escopo" abaixo). ✅
 - **VI**: todos os caminhos de erro do contrato mapeiam para ProblemDetails, com a distinção
-  explícita entre dado inválido (422) e fonte oficial indisponível (503). ✅
+  explícita entre dado inválido (422) e fonte oficial indisponível (503). Os erros de
+  endereço são indexados (`addresses[i]`) tanto na inclusão quanto na revalidação do
+  salvamento, para que o usuário saiba qual endereço falhou (FR-040a, FR-040c). ✅
 - **VII**: conferido no data-model (campos apenas na raiz, `UpdatedAt` anulável, UTC) e no
   contrato (campos ausentes das requisições); o [quickstart.md](./quickstart.md) inclui
   consultas SQL de verificação de conformidade. ✅
@@ -149,7 +165,9 @@ src/
 │   └── Phones/              # Phone, PhoneMessagingApp (sem auditoria própria)
 ├── CadastroCliente.Application/
 │   ├── Customers/           # casos de uso: CreateCustomer, ListCustomers, GetCustomer
-│   └── Addresses/           # ResolveAddress (ViaCEP + IBGE, inclui código IBGE)
+│   └── Addresses/           # ResolveAddress (ViaCEP + IBGE, inclui código IBGE):
+│                            # usado pelo lookup de CEP (valida a inclusão, FR-040a)
+│                            # e pela revalidação de todos os endereços no POST (FR-040c)
 ├── CadastroCliente.Infrastructure/
 │   ├── Persistence/         # DbContext, configurações EF Core, migrations
 │   └── ExternalServices/    # clientes HTTP para ViaCEP e IBGE

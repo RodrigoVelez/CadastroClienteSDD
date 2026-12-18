@@ -110,22 +110,50 @@ Ver contrato `GET /api/customers` e `GET /api/customers/{id}` em
 
 ### História 4 — Vários endereços validados (P4)
 
-1. No cadastro, informar um CEP existente. **Esperado**: logradouro, bairro, município e
-   UF preenchidos automaticamente a partir do ViaCEP, em até 2s (SC-005) — ver
-   `GET /api/addresses/zip-code/{zipCode}`. O código IBGE é resolvido no servidor, não
-   aparece em nenhum campo da tela (FR-032).
-2. Informar um CEP inexistente e salvar. **Esperado**: recusa, campo CEP sinalizado
-   (cenário 2).
-3. Informar um município/UF que não corresponde ao retornado pelo ViaCEP para o CEP.
-   **Esperado**: recusa, divergência sinalizada (cenário 4).
-4. Simular indisponibilidade do ViaCEP/IBGE (ex.: desconectar a rede ou usar ambiente de
-   teste com fake configurado para atraso > 5s) e salvar com um endereço informado.
-   **Esperado**: recusa, mensagem de indisponibilidade, nenhum cliente registrado
-   (cenário 9, FR-038).
-5. Simular CEP válido com falha apenas na obtenção do código IBGE (fake do IBGE
-   respondendo erro/timeout) e salvar. **Esperado**: mesmo tratamento do passo 4 —
-   recusa por indisponibilidade, nenhum endereço gravado (esclarecimento da spec,
+A validação acontece em dois momentos: na **inclusão** do endereço na lista (lookup de
+CEP) e na **revalidação** feita pela Api ao salvar. Os passos abaixo exercitam os dois —
+ver a seção "Validação de endereço em dois momentos" em
+[contracts/clientes-api.md](./contracts/clientes-api.md).
+
+**Na inclusão do endereço (FR-040a)**
+
+1. No cadastro, informar um CEP existente e acionar a inclusão do endereço. **Esperado**:
+   logradouro, bairro, município e UF apresentados para conferência a partir do ViaCEP, em
+   até 2s (SC-005) — ver `GET /api/addresses/zip-code/{zipCode}` — e o endereço entra na
+   lista já validado (cenário 1). O código IBGE é resolvido no servidor e não aparece em
+   nenhum campo da tela (FR-032).
+2. Informar um CEP inexistente e acionar a inclusão. **Esperado**: o endereço **não** entra
+   na lista, campo CEP sinalizado com "CEP não encontrado", e os endereços já incluídos e
+   o restante do formulário permanecem intactos (cenário 2).
+3. Informar um município/UF que não corresponde ao retornado pelo ViaCEP para o CEP e
+   acionar a inclusão. **Esperado**: endereço não incluído, divergência sinalizada nos
+   campos município/UF (cenário 4); idem para município/UF inexistente no IBGE (cenário 3).
+4. Informar um CEP com menos dígitos que o esperado e acionar a inclusão. **Esperado**:
+   campo CEP sinalizado por formato inválido **sem** nenhuma chamada à fonte oficial
+   (FR-039 — conferir na aba de rede do navegador ou no log da Api).
+5. Simular indisponibilidade do ViaCEP/IBGE (ex.: desconectar a rede ou usar ambiente de
+   teste com fake configurado para atraso > 5s) e acionar a inclusão de um endereço.
+   **Esperado**: endereço não incluído, mensagem de indisponibilidade pedindo nova
+   tentativa, demais endereços e dados preservados (cenário 9, FR-038).
+6. Simular CEP válido com falha apenas na obtenção do código IBGE (fake do IBGE
+   respondendo erro/timeout) e acionar a inclusão. **Esperado**: mesmo tratamento do passo
+   5 — endereço não incluído por indisponibilidade, nada gravado (esclarecimento da spec,
    FR-032/FR-038).
+
+**No salvamento (FR-040b/c)**
+
+7. Com dois endereços já incluídos e validados, um marcado como principal, salvar.
+   **Esperado**: apenas esses endereços são enviados (FR-040b), a Api revalida todos e o
+   cliente é registrado com ambos (cenário 11). Conferir no corpo do `POST` que nenhum
+   endereço reprovado foi enviado.
+8. Incluir um endereço com o fake respondendo sucesso, reconfigurar o fake para que aquele
+   CEP passe a falhar (não encontrado ou fonte indisponível) e então salvar. **Esperado**:
+   **nenhum** cliente é registrado, a Api responde `422` com chave indexada
+   (`addresses[i].zipCode`) ou `503` com `extensions.failedAddressIndex`, a tela indica
+   qual endereço falhou e o motivo, e preserva todos os dados preenchidos para remover
+   aquele endereço ou tentar novamente (cenário 12, FR-040c).
+9. Remover o endereço que falhou e salvar de novo. **Esperado**: cadastro concluído com os
+   endereços restantes.
 
 ## Verificações de conformidade com a Constituição
 
