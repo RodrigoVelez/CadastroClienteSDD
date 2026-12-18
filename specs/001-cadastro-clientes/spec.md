@@ -25,6 +25,7 @@
 - Q: O código IBGE do município deve ficar visível para o usuário em algum ponto da tela? → A: não, é dado apenas interno do registro — gravado no endereço e nunca exibido na interface
 - Q: Como o usuário deve conseguir fechar a janela modal de auditoria? → A: por botão de fechar e pela tecla Esc; clique fora da modal não fecha
 - Q: Qual deve ser a fonte autoritativa do código IBGE gravado no endereço? → A: sempre a fonte oficial do IBGE, resolvido a partir do município/UF confirmados pelo CEP; código devolvido pelo serviço de CEP é ignorado
+- Q: Em que momento cada endereço deve ser validado contra as fontes oficiais? → A: na inclusão do endereço na tela, antes de salvar o cliente — endereço reprovado não entra na lista e o usuário vê o motivo, sem afetar os demais endereços nem o restante do cadastro; ao salvar são enviados apenas os endereços já validados; a API revalida todos no salvamento como fonte da verdade e, se algum falhar, recusa o salvamento indicando qual endereço falhou
 
 ## Cenários de Usuário e Testes *(obrigatório)*
 
@@ -169,33 +170,37 @@ verificando na consulta que todos os telefones aparecem com suas marcações.
 
 Como usuário, quero informar, no cadastro do cliente, vários endereços, marcando um deles
 como principal, e quero que o sistema confira cada endereço contra as fontes oficiais de
-CEP e de municípios, para ter endereços confiáveis e sem erro de digitação.
+CEP e de municípios no momento em que eu o incluo na lista, para corrigir o erro na hora e
+ter endereços confiáveis e sem erro de digitação.
 
 **Por que esta prioridade**: é a parte mais complexa (depende de fontes externas) e a
 última necessária para o objetivo da feature. O cadastro, a consulta e os telefones
 entregam valor sem ela.
 
 **Teste Independente**: pode ser testada cadastrando um cliente com dois endereços, um
-marcado como principal, verificando que um CEP válido preenche e confirma o endereço, que
-um CEP inexistente é recusado, e que na consulta ambos os endereços aparecem com a
-marcação de principal.
+marcado como principal, verificando que um CEP válido confirma o endereço e o inclui na
+lista, que um CEP inexistente é recusado na inclusão sem afetar o que já foi preenchido, e
+que na consulta ambos os endereços aparecem com a marcação de principal.
 
 **Cenários de Aceite**:
 
 1. **Dado** um cadastro em preenchimento, **Quando** o usuário informa um CEP existente na
-   fonte oficial dos Correios, **Então** o sistema apresenta o logradouro, o bairro, o
-   município e a UF correspondentes àquele CEP para conferência do usuário, e obtém o
-   código IBGE daquele município para registro junto ao endereço.
-2. **Dado** um CEP que não existe na fonte oficial, **Quando** o usuário aciona salvar,
-   **Então** nenhum cliente é registrado e o campo CEP é sinalizado em vermelho com a
-   mensagem de que o CEP não foi encontrado.
+   fonte oficial dos Correios e aciona a inclusão do endereço, **Então** o sistema
+   apresenta o logradouro, o bairro, o município e a UF correspondentes àquele CEP para
+   conferência do usuário, obtém o código IBGE daquele município para registro junto ao
+   endereço e inclui o endereço na lista já validado.
+2. **Dado** um endereço cujo CEP não existe na fonte oficial, **Quando** o usuário aciona a
+   inclusão desse endereço, **Então** o endereço não é incluído na lista, o campo CEP é
+   sinalizado em vermelho com a mensagem de que o CEP não foi encontrado, e os endereços já
+   incluídos e o restante do cadastro permanecem inalterados.
 3. **Dado** um endereço cujo município e UF não correspondem a um município existente na
-   fonte oficial do IBGE, **Quando** o usuário aciona salvar, **Então** nenhum cliente é
-   registrado e os campos município e UF são sinalizados em vermelho com a mensagem de que
-   a combinação não é válida.
+   fonte oficial do IBGE, **Quando** o usuário aciona a inclusão desse endereço, **Então**
+   o endereço não é incluído na lista e os campos município e UF são sinalizados em
+   vermelho com a mensagem de que a combinação não é válida.
 4. **Dado** um endereço cujo município e UF divergem dos retornados pela fonte oficial
-   para o CEP informado, **Quando** o usuário aciona salvar, **Então** nenhum cliente é
-   registrado e o sistema sinaliza a divergência entre o CEP e o município informado.
+   para o CEP informado, **Quando** o usuário aciona a inclusão desse endereço, **Então** o
+   endereço não é incluído na lista e o sistema sinaliza a divergência entre o CEP e o
+   município informado.
 5. **Dado** um cadastro em preenchimento, **Quando** o usuário adiciona dois ou mais
    endereços e marca um deles como principal, **Então** o cliente é registrado com todos os
    endereços informados e com a marcação de principal preservada.
@@ -207,14 +212,22 @@ marcação de principal.
    usuário marca outro endereço como principal, **Então** a marcação anterior é removida
    automaticamente, permanecendo exatamente um endereço principal.
 8. **Dado** um endereço com CEP válido e sem o número do imóvel, **Quando** o usuário
-   aciona salvar, **Então** nenhum cliente é registrado e o campo número é sinalizado em
-   vermelho, exceto quando o usuário tiver indicado que o endereço não possui número.
-9. **Dado** que a fonte oficial de consulta está indisponível, **Quando** o usuário aciona
-   salvar com um endereço informado, **Então** nenhum cliente é registrado e o sistema
-   informa que não foi possível confirmar o endereço no momento e que a operação deve ser
-   tentada novamente.
+   aciona a inclusão desse endereço, **Então** o endereço não é incluído na lista e o campo
+   número é sinalizado em vermelho, exceto quando o usuário tiver indicado que o endereço
+   não possui número.
+9. **Dado** que a fonte oficial de consulta está indisponível, **Quando** o usuário aciona a
+   inclusão de um endereço, **Então** o endereço não é incluído na lista e o sistema informa
+   que não foi possível confirmar o endereço no momento e que a inclusão deve ser tentada
+   novamente, sem afetar os endereços já incluídos nem o restante do cadastro.
 10. **Dado** um cadastro sem nenhum endereço informado, **Quando** o usuário aciona salvar,
     **Então** o cliente é registrado normalmente, pois endereços não são obrigatórios.
+11. **Dado** um cadastro com endereços já validados na inclusão, **Quando** o usuário aciona
+    salvar, **Então** apenas esses endereços são enviados, a API revalida todos contra as
+    fontes oficiais e, confirmando-se todos, o cliente é registrado com os endereços.
+12. **Dado** um endereço que foi validado na inclusão mas falha na revalidação feita pela
+    API no salvamento, **Quando** o usuário aciona salvar, **Então** nenhum cliente é
+    registrado, o sistema indica qual endereço falhou e o motivo, e preserva os dados na
+    tela para que o usuário remova aquele endereço ou tente salvar novamente.
 
 ---
 
@@ -242,13 +255,18 @@ marcação de principal.
   único.
 - O que acontece quando o usuário informa o aplicativo de mensagem "outro" sem dizer qual?
   O campo do nome do aplicativo é sinalizado em vermelho.
-- O que acontece quando o CEP é informado com menos dígitos do que o esperado? O campo CEP
-  é sinalizado em vermelho com a mensagem de formato inválido, sem consulta à fonte
-  oficial.
+- O que acontece quando o CEP é informado com menos dígitos do que o esperado? O endereço
+  não é incluído na lista e o campo CEP é sinalizado em vermelho com a mensagem de formato
+  inválido, sem consulta à fonte oficial.
 - O que acontece quando o CEP é encontrado na fonte oficial, mas o código IBGE do
-  município não pode ser obtido? Nenhum cliente é registrado e o sistema informa a
+  município não pode ser obtido? O endereço não é incluído na lista e o sistema informa a
   indisponibilidade da fonte oficial, pedindo nova tentativa — o endereço nunca é gravado
   sem o código IBGE.
+- O que acontece quando um endereço validado na inclusão deixa de ser válido até o
+  salvamento (CEP removido da fonte oficial ou fonte indisponível na revalidação)? O
+  salvamento é recusado, nenhum cliente é registrado e o sistema indica qual endereço
+  falhou, para o usuário removê-lo ou tentar novamente — a revalidação da API prevalece
+  sobre a validação feita na tela.
 - O que acontece quando o usuário pede uma página da listagem além da última? O sistema
   apresenta uma listagem vazia, informando o total de clientes encontrados.
 - O que acontece quando a busca por nome é feita com acentuação diferente da cadastrada
@@ -348,32 +366,47 @@ marcação de principal.
 - **FR-032**: O sistema DEVE registrar, para cada endereço: CEP, logradouro, número,
   complemento, bairro, município, UF e o código IBGE do município, sendo o complemento
   o único dado opcional. O código IBGE do município NÃO é informado pelo usuário: DEVE
-  ser obtido automaticamente durante a validação do endereço contra as fontes
-  oficiais. Quando o CEP existir na fonte oficial mas não for possível obter o código
-  IBGE do município, o sistema DEVE recusar o cadastro com o mesmo tratamento de
-  indisponibilidade de fonte oficial previsto no FR-038, nunca registrando o endereço
-  sem o código IBGE. O código IBGE é dado interno do registro e NÃO DEVE ser exibido ao
+  ser obtido automaticamente na validação do endereço contra as fontes oficiais feita no
+  momento da inclusão (FR-040a). Quando o CEP existir na fonte oficial mas não for
+  possível obter o código IBGE do município, o sistema DEVE recusar a inclusão do
+  endereço com o mesmo tratamento de indisponibilidade de fonte oficial previsto no
+  FR-038, nunca registrando o endereço sem o código IBGE. O código IBGE é dado interno do registro e NÃO DEVE ser exibido ao
   usuário em nenhuma tela, nem no preenchimento nem na visualização do cliente.
 - **FR-032a**: O sistema DEVE obter o código IBGE do município sempre da fonte oficial do
   IBGE, resolvendo-o a partir do município e da UF confirmados para o CEP. Um código IBGE
   eventualmente devolvido pelo serviço de consulta de CEP DEVE ser ignorado.
 - **FR-033**: O sistema DEVE permitir indicar que um endereço não possui número, caso em
   que o número deixa de ser exigido.
-- **FR-034**: O sistema DEVE recusar o cadastro quando o CEP informado não existir na fonte
-  oficial dos Correios.
-- **FR-035**: O sistema DEVE recusar o cadastro quando a combinação de município e UF
-  informada não existir na fonte oficial de municípios do IBGE.
-- **FR-036**: O sistema DEVE recusar o cadastro quando o município ou a UF informados
-  divergirem dos correspondentes ao CEP na fonte oficial.
+- **FR-034**: O sistema DEVE recusar a inclusão do endereço na lista quando o CEP informado
+  não existir na fonte oficial dos Correios.
+- **FR-035**: O sistema DEVE recusar a inclusão do endereço na lista quando a combinação de
+  município e UF informada não existir na fonte oficial de municípios do IBGE.
+- **FR-036**: O sistema DEVE recusar a inclusão do endereço na lista quando o município ou a
+  UF informados divergirem dos correspondentes ao CEP na fonte oficial.
 - **FR-037**: O sistema DEVE apresentar ao usuário, a partir do CEP informado, o
-  logradouro, o bairro, o município e a UF obtidos da fonte oficial, para conferência.
-- **FR-038**: O sistema DEVE recusar o cadastro e informar a indisponibilidade quando não
-  for possível consultar as fontes oficiais, sem registrar endereço não confirmado. Uma
-  fonte oficial é considerada indisponível quando não responde dentro de 5 segundos.
+  logradouro, o bairro, o município e a UF obtidos da fonte oficial, para conferência, no
+  momento da validação da inclusão do endereço.
+- **FR-038**: O sistema DEVE informar a indisponibilidade quando não for possível consultar
+  as fontes oficiais, sem registrar endereço não confirmado: na inclusão, o endereço NÃO
+  DEVE ser incluído na lista; na revalidação do salvamento (FR-040c), o salvamento DEVE ser
+  recusado. Uma fonte oficial é considerada indisponível quando não responde dentro de 5
+  segundos.
 - **FR-039**: O sistema DEVE validar o formato do CEP antes de consultar a fonte oficial, e
   DEVE sinalizar o campo sem realizar a consulta quando o formato for inválido.
 - **FR-040**: Usuários DEVEM conseguir remover, antes de salvar, um endereço adicionado por
   engano.
+- **FR-040a**: O sistema DEVE validar cada endereço contra as fontes oficiais no momento em
+  que o usuário o inclui na tela, antes de salvar o cliente. O endereço que falhar na
+  validação NÃO DEVE ser incluído na lista, e o sistema DEVE exibir o motivo da recusa
+  junto ao campo correspondente; os endereços já incluídos e o restante do cadastro NÃO
+  DEVEM ser afetados pela recusa.
+- **FR-040b**: Ao salvar o cliente, o sistema DEVE enviar apenas os endereços já validados
+  na inclusão.
+- **FR-040c**: A API DEVE revalidar todos os endereços recebidos contra as fontes oficiais
+  no momento do salvamento, sendo essa revalidação a fonte da verdade. Se algum endereço
+  falhar nessa revalidação, a API DEVE recusar o salvamento sem registrar o cliente, e o
+  sistema DEVE indicar ao usuário qual endereço falhou e o motivo, preservando os dados na
+  tela para que o usuário remova aquele endereço ou tente salvar novamente.
 
 #### Consulta
 
@@ -416,11 +449,11 @@ marcação de principal.
   ainda assim, o campo de última alteração existe desde já por se tratar de dado do
   agregado como um todo — inclusão, alteração ou remoção de um endereço ou de um
   telefone é tratada como alteração do cliente (ver FR-010a).
-- **Endereço**: localização associada a um cliente, confirmada contra as fontes oficiais.
-  Composto por CEP, logradouro, número (ou a indicação de que não possui número),
-  complemento (opcional), bairro, município, UF e o código IBGE do município (obtido na
-  validação junto à fonte oficial do IBGE, não informado pelo usuário e não exibido na
-  interface). Exatamente um endereço do cliente é o
+- **Endereço**: localização associada a um cliente, confirmada contra as fontes oficiais no
+  momento em que é incluído na tela e revalidada pela API no salvamento. Composto por CEP,
+  logradouro, número (ou a indicação de que não possui número), complemento (opcional),
+  bairro, município, UF e o código IBGE do município (obtido na validação junto à fonte
+  oficial do IBGE, não informado pelo usuário e não exibido na interface). Exatamente um endereço do cliente é o
   principal. Não possui data de criação ou de alteração própria — pertence ao agregado
   do Cliente.
 - **Telefone**: número de contato associado a um cliente. Exatamente um telefone do
@@ -445,8 +478,8 @@ marcação de principal.
   suporte.
 - **SC-004**: 95% das listagens e buscas apresentam o resultado em menos de 1 segundo, com
   10.000 clientes cadastrados na base.
-- **SC-005**: a conferência do endereço a partir do CEP é apresentada ao usuário em menos
-  de 2 segundos em 95% das vezes.
+- **SC-005**: a conferência do endereço a partir do CEP é apresentada ao usuário, no
+  momento da inclusão do endereço, em menos de 2 segundos em 95% das vezes.
 - **SC-006**: 100% das tentativas de cadastrar um cliente com CPF já existente são
   recusadas — ao final de um teste com 1.000 cadastros concorrentes do mesmo CPF, existe
   exatamente um cliente na base.
@@ -483,8 +516,15 @@ marcação de principal.
 - **Fontes oficiais**: a consulta de CEP (Correios) e de municípios/UF (IBGE) é tratada
   como dependência externa obrigatória. Como a descrição afirma que "o endereço deve ser
   válido conforme fontes oficiais", assume-se que um endereço **não confirmado nunca é
-  gravado** — se a fonte estiver indisponível, o cadastro é recusado com a orientação de
-  tentar novamente, em vez de ser aceito como não verificado.
+  gravado** — se a fonte estiver indisponível, a operação é recusada com a orientação de
+  tentar novamente, em vez de ser aceita como não verificada.
+- **Momento da validação do endereço**: a validação ocorre em dois momentos. Na tela, cada
+  endereço é validado quando o usuário o inclui na lista (FR-040a), de modo que o erro é
+  corrigido na hora e isolado àquele endereço, sem comprometer o restante do preenchimento;
+  no salvamento, a API revalida todos os endereços recebidos (FR-040c) e é a fonte da
+  verdade, pois a validação feita na tela pode ter envelhecido entre a inclusão e o
+  salvamento. A validação da tela é, portanto, conveniência de usabilidade, e não a
+  garantia do invariante.
 - **Unicidade**: apenas o CPF é único na base. E-mail e telefone podem se repetir entre
   clientes (casos reais: familiares que compartilham contato).
 - **Campos do endereço** (CEP, logradouro, número, complemento, bairro, município, UF)
