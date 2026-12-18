@@ -103,6 +103,12 @@ os seus dados.
 6. **Dado** que nenhum cliente foi cadastrado ainda, **Quando** o usuário abre a tela de
    consulta, **Então** o sistema apresenta uma listagem vazia com a indicação de que não
    há clientes cadastrados, sem erro.
+7. **Dado** um cliente aberto na tela de consulta, **Quando** o usuário aciona a opção de
+   ver os dados de auditoria, **Então** o sistema abre uma janela modal exibindo a data de
+   criação e a data da última alteração do cliente.
+8. **Dado** um cliente que ainda não sofreu nenhuma alteração, **Quando** o usuário abre a
+   janela modal de auditoria, **Então** o sistema exibe "—" no lugar da data da última
+   alteração.
 
 ---
 
@@ -167,7 +173,8 @@ marcação de principal.
 
 1. **Dado** um cadastro em preenchimento, **Quando** o usuário informa um CEP existente na
    fonte oficial dos Correios, **Então** o sistema apresenta o logradouro, o bairro, o
-   município e a UF correspondentes àquele CEP para conferência do usuário.
+   município e a UF correspondentes àquele CEP para conferência do usuário, e obtém o
+   código IBGE daquele município para registro junto ao endereço.
 2. **Dado** um CEP que não existe na fonte oficial, **Quando** o usuário aciona salvar,
    **Então** nenhum cliente é registrado e o campo CEP é sinalizado em vermelho com a
    mensagem de que o CEP não foi encontrado.
@@ -262,7 +269,15 @@ marcação de principal.
   caracteres).
 - **FR-009**: O sistema DEVE atribuir a cada cliente cadastrado um identificador único e
   imutável.
-- **FR-010**: O sistema DEVE registrar a data e hora em que cada cliente foi cadastrado.
+- **FR-010**: O sistema DEVE registrar a data e hora em que cada cliente foi cadastrado
+  (data de criação) e a data e hora da última alteração do cliente, permanecendo esta
+  última vazia até que ocorra a primeira alteração.
+- **FR-010a**: O sistema DEVE tratar a auditoria (data de criação e data da última
+  alteração) como pertencente exclusivamente ao Cliente, raiz do agregado. Endereço e
+  Telefone não possuem data de criação ou de alteração próprias; a inclusão, a
+  alteração ou a remoção de um endereço ou de um telefone DEVE ser tratada como uma
+  alteração do cliente ao qual pertence, atualizando a data da última alteração desse
+  cliente.
 - **FR-011**: O sistema DEVE garantir que o acionamento repetido de salvar para o mesmo
   preenchimento registre um único cliente.
 - **FR-012**: O sistema DEVE persistir os clientes de forma durável, de modo que
@@ -316,7 +331,10 @@ marcação de principal.
 - **FR-031**: O sistema DEVE remover automaticamente a marcação de principal do endereço
   anterior quando o usuário marcar outro endereço como principal.
 - **FR-032**: O sistema DEVE registrar, para cada endereço: CEP, logradouro, número,
-  complemento, bairro, município e UF, sendo o complemento o único dado opcional.
+  complemento, bairro, município, UF e o código IBGE do município, sendo o complemento
+  o único dado opcional. O código IBGE do município NÃO é informado pelo usuário: DEVE
+  ser obtido automaticamente durante a validação do endereço contra as fontes
+  oficiais.
 - **FR-033**: O sistema DEVE permitir indicar que um endereço não possui número, caso em
   que o número deixa de ser exigido.
 - **FR-034**: O sistema DEVE recusar o cadastro quando o CEP informado não existir na fonte
@@ -355,20 +373,31 @@ marcação de principal.
   endereço principal e qual é o telefone principal.
 - **FR-047**: O sistema DEVE apresentar uma indicação própria de "nenhum resultado" quando
   a listagem ou a busca não retornar clientes, em vez de uma tela vazia sem explicação.
+- **FR-048**: Usuários DEVEM conseguir abrir, a partir da visualização de um cliente, uma
+  janela modal com os dados de auditoria do registro: a data de criação e a data da
+  última alteração. Quando a data da última alteração estiver vazia (nenhuma alteração
+  ocorrida), o sistema DEVE exibir "—" em seu lugar, em vez de um campo vazio ou erro.
 
 ### Entidades Principais *(incluir se a feature envolve dados)*
 
-- **Cliente**: pessoa física registrada na base. Possui identificador único e imutável,
-  nome completo, CPF (único na base), e-mail, data de nascimento (opcional) e a data/hora
-  do cadastro. Pode ter vários endereços e vários telefones. Nesta feature, um cliente,
-  uma vez cadastrado, não é alterado nem removido.
+- **Cliente**: pessoa física registrada na base, raiz do agregado. Possui identificador
+  único e imutável, nome completo, CPF (único na base), e-mail, data de nascimento
+  (opcional), a data/hora de criação e a data/hora da última alteração (vazia até a
+  primeira alteração). Pode ter vários endereços e vários telefones. Nesta feature, um
+  cliente, uma vez cadastrado, não é alterado nem removido pelos fluxos desta spec;
+  ainda assim, o campo de última alteração existe desde já por se tratar de dado do
+  agregado como um todo — inclusão, alteração ou remoção de um endereço ou de um
+  telefone é tratada como alteração do cliente (ver FR-010a).
 - **Endereço**: localização associada a um cliente, confirmada contra as fontes oficiais.
   Composto por CEP, logradouro, número (ou a indicação de que não possui número),
-  complemento (opcional), bairro, município e UF. Exatamente um endereço do cliente é o
-  principal.
+  complemento (opcional), bairro, município, UF e o código IBGE do município (obtido na
+  validação, não informado pelo usuário). Exatamente um endereço do cliente é o
+  principal. Não possui data de criação ou de alteração própria — pertence ao agregado
+  do Cliente.
 - **Telefone**: número de contato associado a um cliente. Exatamente um telefone do
   cliente é o contato principal. Um telefone pode estar associado a nenhum ou a vários
-  aplicativos de mensagem.
+  aplicativos de mensagem. Não possui data de criação ou de alteração própria — pertence
+  ao agregado do Cliente.
 - **Aplicativo de mensagem**: indicação, em um telefone, de que o número é usado em
   WhatsApp, Telegram ou outro aplicativo — neste último caso acompanhado do nome do
   aplicativo.
@@ -441,3 +470,10 @@ marcação de principal.
 - **LGPD**: os dados cadastrados são dados pessoais. Esta feature assume a coleta e o
   armazenamento mínimos descritos acima; gestão de consentimento, anonimização e
   atendimento a pedidos de titular não fazem parte desta feature.
+- **Auditoria e agregado**: a data da última alteração do cliente existe desde esta
+  feature (FR-010, FR-010a) por exigência transversal da constituição do projeto, mas,
+  como editar e excluir estão fora do escopo e a inclusão/remoção de endereços e
+  telefones só ocorre antes do primeiro salvamento do cliente (ver "Escopo" acima), nos
+  fluxos desta spec a data da última alteração permanece sempre vazia ("—" na modal de
+  auditoria). A regra do FR-010a passa a ter efeito prático quando uma feature futura
+  permitir editar um cliente já cadastrado, incluindo seus endereços e telefones.
