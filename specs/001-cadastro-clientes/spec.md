@@ -18,6 +18,14 @@
 - Q: Existe um número máximo de endereços e de telefones que um cliente pode cadastrar? → A: não, sem limite máximo nesta especificação
 - Q: Qual deve ser o tempo máximo de espera (timeout) para considerar a fonte oficial de CEP/IBGE indisponível? → A: 5 segundos
 
+### Session 2026-12-17
+
+- Q: Em que fuso horário e formato as datas de criação e de última alteração devem ser exibidas na modal de auditoria? → A: armazenadas em UTC e exibidas convertidas para o horário de Brasília (America/Sao_Paulo), no formato `dd/MM/yyyy HH:mm:ss`
+- Q: O que o sistema deve fazer quando o CEP existe na fonte oficial, mas não é possível obter o código IBGE do município? → A: recusar o cadastro tratando como indisponibilidade da fonte oficial (mesmo tratamento do FR-038)
+- Q: O código IBGE do município deve ficar visível para o usuário em algum ponto da tela? → A: não, é dado apenas interno do registro — gravado no endereço e nunca exibido na interface
+- Q: Como o usuário deve conseguir fechar a janela modal de auditoria? → A: por botão de fechar e pela tecla Esc; clique fora da modal não fecha
+- Q: Qual deve ser a fonte autoritativa do código IBGE gravado no endereço? → A: sempre a fonte oficial do IBGE, resolvido a partir do município/UF confirmados pelo CEP; código devolvido pelo serviço de CEP é ignorado
+
 ## Cenários de Usuário e Testes *(obrigatório)*
 
 ### História de Usuário 1 - Cadastrar um cliente pela tela web (Prioridade: P1)
@@ -109,6 +117,9 @@ os seus dados.
 8. **Dado** um cliente que ainda não sofreu nenhuma alteração, **Quando** o usuário abre a
    janela modal de auditoria, **Então** o sistema exibe "—" no lugar da data da última
    alteração.
+9. **Dado** a janela modal de auditoria aberta, **Quando** o usuário aciona o botão de
+   fechar ou pressiona a tecla Esc, **Então** a modal é fechada e o foco retorna ao
+   elemento que a abriu.
 
 ---
 
@@ -234,6 +245,10 @@ marcação de principal.
 - O que acontece quando o CEP é informado com menos dígitos do que o esperado? O campo CEP
   é sinalizado em vermelho com a mensagem de formato inválido, sem consulta à fonte
   oficial.
+- O que acontece quando o CEP é encontrado na fonte oficial, mas o código IBGE do
+  município não pode ser obtido? Nenhum cliente é registrado e o sistema informa a
+  indisponibilidade da fonte oficial, pedindo nova tentativa — o endereço nunca é gravado
+  sem o código IBGE.
 - O que acontece quando o usuário pede uma página da listagem além da última? O sistema
   apresenta uma listagem vazia, informando o total de clientes encontrados.
 - O que acontece quando a busca por nome é feita com acentuação diferente da cadastrada
@@ -334,7 +349,14 @@ marcação de principal.
   complemento, bairro, município, UF e o código IBGE do município, sendo o complemento
   o único dado opcional. O código IBGE do município NÃO é informado pelo usuário: DEVE
   ser obtido automaticamente durante a validação do endereço contra as fontes
-  oficiais.
+  oficiais. Quando o CEP existir na fonte oficial mas não for possível obter o código
+  IBGE do município, o sistema DEVE recusar o cadastro com o mesmo tratamento de
+  indisponibilidade de fonte oficial previsto no FR-038, nunca registrando o endereço
+  sem o código IBGE. O código IBGE é dado interno do registro e NÃO DEVE ser exibido ao
+  usuário em nenhuma tela, nem no preenchimento nem na visualização do cliente.
+- **FR-032a**: O sistema DEVE obter o código IBGE do município sempre da fonte oficial do
+  IBGE, resolvendo-o a partir do município e da UF confirmados para o CEP. Um código IBGE
+  eventualmente devolvido pelo serviço de consulta de CEP DEVE ser ignorado.
 - **FR-033**: O sistema DEVE permitir indicar que um endereço não possui número, caso em
   que o número deixa de ser exigido.
 - **FR-034**: O sistema DEVE recusar o cadastro quando o CEP informado não existir na fonte
@@ -377,6 +399,12 @@ marcação de principal.
   janela modal com os dados de auditoria do registro: a data de criação e a data da
   última alteração. Quando a data da última alteração estiver vazia (nenhuma alteração
   ocorrida), o sistema DEVE exibir "—" em seu lugar, em vez de um campo vazio ou erro.
+- **FR-048a**: O sistema DEVE armazenar as datas de auditoria em UTC e DEVE exibi-las na
+  modal de auditoria convertidas para o horário de Brasília (America/Sao_Paulo), no
+  formato `dd/MM/yyyy HH:mm:ss`.
+- **FR-048b**: O sistema DEVE permitir fechar a modal de auditoria por um botão de fechar
+  e pela tecla Esc, devolvendo o foco ao elemento que a abriu. O clique fora da modal NÃO
+  DEVE fechá-la.
 
 ### Entidades Principais *(incluir se a feature envolve dados)*
 
@@ -391,7 +419,8 @@ marcação de principal.
 - **Endereço**: localização associada a um cliente, confirmada contra as fontes oficiais.
   Composto por CEP, logradouro, número (ou a indicação de que não possui número),
   complemento (opcional), bairro, município, UF e o código IBGE do município (obtido na
-  validação, não informado pelo usuário). Exatamente um endereço do cliente é o
+  validação junto à fonte oficial do IBGE, não informado pelo usuário e não exibido na
+  interface). Exatamente um endereço do cliente é o
   principal. Não possui data de criação ou de alteração própria — pertence ao agregado
   do Cliente.
 - **Telefone**: número de contato associado a um cliente. Exatamente um telefone do
