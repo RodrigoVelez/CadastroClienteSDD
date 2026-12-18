@@ -1,6 +1,6 @@
 # Guia de Validação: Cadastro de Clientes
 
-**Feature**: `001-cadastro-clientes` | **Data**: 2026-12-17
+**Feature**: `001-cadastro-clientes` | **Data**: 2026-12-17 | **Constituição**: v2.0.0
 
 ## Pré-requisitos
 
@@ -18,7 +18,8 @@ docker compose ps   # aguardar healthcheck "healthy"
 ```
 
 A connection string da Api/Infrastructure aponta para `localhost:5433`, banco e
-credenciais definidos no `.env` (ver [research.md](./research.md) seção 1).
+credenciais definidos no `.env` (ver [research.md](./research.md) seção 1). Nenhum
+`docker-compose` adicional é criado para esta feature.
 
 ## Aplicar migrations
 
@@ -26,8 +27,8 @@ credenciais definidos no `.env` (ver [research.md](./research.md) seção 1).
 dotnet ef database update --project src/CadastroCliente.Infrastructure --startup-project src/CadastroCliente.Api
 ```
 
-Isso cria o schema (`Clientes`, `Enderecos`, `Telefones`, `TelefoneAplicativosMensagem`)
-e habilita a extensão `unaccent` (ver [data-model.md](./data-model.md)).
+Isso cria o schema (`customers`, `addresses`, `phones`, `phone_messaging_apps`) e habilita
+a extensão `unaccent` (ver [data-model.md](./data-model.md)).
 
 ## Executar a Api e a Web
 
@@ -45,7 +46,8 @@ dotnet test
 Os testes de integração (Infrastructure e Api) sobem um container PostgreSQL 18 via
 Testcontainers automaticamente — não dependem do `docker-compose.yml` nem de rede
 externa (ViaCEP/IBGE são simulados via `HttpMessageHandler` fake — ver
-[research.md](./research.md) seção 7).
+[research.md](./research.md) seção 7). As datas de auditoria são verificadas de forma
+determinística com `FakeTimeProvider` (seção 9).
 
 ## Cenários de validação manual (mapeados às Histórias de Usuário da spec)
 
@@ -60,7 +62,7 @@ externa (ViaCEP/IBGE são simulados via `HttpMessageHandler` fake — ver
 4. Repetir o cadastro do passo 2 com o mesmo CPF. **Esperado**: recusa por duplicidade,
    somente o campo CPF sinalizado, demais dados preservados na tela (cenário 4).
 
-Ver contrato `POST /api/clientes` em
+Ver contrato `POST /api/customers` em
 [contracts/clientes-api.md](./contracts/clientes-api.md).
 
 ### História 2 — Consultar e localizar clientes (P2)
@@ -74,8 +76,27 @@ Ver contrato `POST /api/clientes` em
 4. Buscar um termo sem correspondência. **Esperado**: listagem vazia com indicação de
    "nenhum resultado", sem erro (cenário 5).
 
-Ver contrato `GET /api/clientes` e `GET /api/clientes/{id}` em
+Ver contrato `GET /api/customers` e `GET /api/customers/{id}` em
 [contracts/clientes-api.md](./contracts/clientes-api.md).
+
+### História 2 — Modal de auditoria (P2, FR-048/048a/048b)
+
+1. Abrir um cliente recém-cadastrado e acionar a opção de ver os dados de auditoria.
+   **Esperado**: modal aberta exibindo a data de criação no formato `dd/MM/yyyy HH:mm:ss`,
+   já convertida para o horário de Brasília (cenário 7).
+2. Conferir o campo de última alteração do mesmo cliente. **Esperado**: `—`, pois nenhuma
+   alteração ocorreu — nos fluxos desta feature esse é sempre o caso (cenário 8,
+   Premissas da spec).
+3. Conferir o valor cru devolvido pela Api (`GET /api/customers/{id}`). **Esperado**:
+   `createdAt` em UTC com sufixo `Z` e `updatedAt: null` — a conversão de fuso é feita na
+   Web (FR-048a). Conferir também que a resposta **não** traz código IBGE em nenhum
+   endereço (FR-032).
+4. Com a modal aberta, pressionar `Esc`. **Esperado**: modal fecha e o foco volta ao
+   elemento que a abriu (cenário 9).
+5. Reabrir a modal e clicar fora dela. **Esperado**: a modal **permanece aberta**
+   (FR-048b).
+6. Fechar pelo botão de fechar. **Esperado**: modal fecha e o foco volta ao elemento que a
+   abriu (cenário 9).
 
 ### História 3 — Vários telefones (P3)
 
@@ -91,7 +112,8 @@ Ver contrato `GET /api/clientes` e `GET /api/clientes/{id}` em
 
 1. No cadastro, informar um CEP existente. **Esperado**: logradouro, bairro, município e
    UF preenchidos automaticamente a partir do ViaCEP, em até 2s (SC-005) — ver
-   `GET /api/enderecos/consulta-cep/{cep}`.
+   `GET /api/addresses/zip-code/{zipCode}`. O código IBGE é resolvido no servidor, não
+   aparece em nenhum campo da tela (FR-032).
 2. Informar um CEP inexistente e salvar. **Esperado**: recusa, campo CEP sinalizado
    (cenário 2).
 3. Informar um município/UF que não corresponde ao retornado pelo ViaCEP para o CEP.
@@ -100,3 +122,35 @@ Ver contrato `GET /api/clientes` e `GET /api/clientes/{id}` em
    teste com fake configurado para atraso > 5s) e salvar com um endereço informado.
    **Esperado**: recusa, mensagem de indisponibilidade, nenhum cliente registrado
    (cenário 9, FR-038).
+5. Simular CEP válido com falha apenas na obtenção do código IBGE (fake do IBGE
+   respondendo erro/timeout) e salvar. **Esperado**: mesmo tratamento do passo 4 —
+   recusa por indisponibilidade, nenhum endereço gravado (esclarecimento da spec,
+   FR-032/FR-038).
+
+## Verificações de conformidade com a Constituição
+
+Antes de considerar a feature concluída (Governance, Princípio VII):
+
+```sql
+-- Nenhuma entidade filha possui campos de auditoria.
+SELECT table_name, column_name
+  FROM information_schema.columns
+ WHERE column_name IN ('created_at', 'updated_at')
+   AND table_name IN ('addresses', 'phones', 'phone_messaging_apps');
+-- Esperado: 0 linhas.
+
+-- A raiz do agregado possui ambos, com updated_at anulável.
+SELECT column_name, data_type, is_nullable
+  FROM information_schema.columns
+ WHERE table_name = 'customers' AND column_name IN ('created_at', 'updated_at');
+-- Esperado: created_at timestamptz NOT NULL; updated_at timestamptz NULL.
+
+-- Nenhum endereço gravado sem código IBGE (FR-032, SC-007).
+SELECT count(*) FROM addresses WHERE city_ibge_code IS NULL OR city_ibge_code = '';
+-- Esperado: 0.
+
+-- Exatamente um principal por cliente, quando há itens (SC-008).
+SELECT customer_id, count(*) FILTER (WHERE is_primary) AS primarios
+  FROM addresses GROUP BY customer_id HAVING count(*) FILTER (WHERE is_primary) <> 1;
+-- Esperado: 0 linhas (idem para phones).
+```

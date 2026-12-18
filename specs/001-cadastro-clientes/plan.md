@@ -2,7 +2,7 @@
 
 **Branch**: `001-cadastro-clientes` | **Date**: 2026-12-17 | **Spec**: [spec.md](./spec.md)
 
-**Note**: This template is filled in by the `/speckit-plan` command; its definition describes the execution workflow.
+**Constituição aplicável**: v2.0.0 (`.specify/memory/constitution.md`)
 
 ## Summary
 
@@ -10,13 +10,19 @@ Cadastro web de clientes (pessoa física) com nome completo, CPF (único, valida
 estruturalmente), e-mail e data de nascimento opcional, permitindo múltiplos endereços
 (validados contra ViaCEP e a API de localidades do IBGE) e múltiplos telefones (com
 indicação de aplicativos de mensagem), cada lista com exatamente um item marcado como
-principal quando não vazia. Inclui consulta paginada com busca única por nome ou CPF.
+principal quando não vazia. Inclui consulta paginada com busca única por nome ou CPF e
+modal de auditoria do cliente.
+
 Abordagem técnica: solução .NET 10 em camadas (Domain, Application, Infrastructure, Api,
 Web/Blazor) conforme a Constituição, persistindo em PostgreSQL 18 (via
-`docker-compose.yml` já existente na raiz) através de EF Core 10, com validação de CEP
-via ViaCEP e de município/UF via API de localidades do IBGE, ambas com timeout de 5s; a
-Web API é a única fonte da verdade das regras de negócio, e a Web apenas espelha a
-sinalização visual.
+`docker-compose.yml` já existente na raiz) através de EF Core 10. O endereço é confirmado
+pelo CEP no ViaCEP (logradouro, bairro, município, UF) e o código IBGE do município é
+obtido sempre da API de localidades do IBGE, ignorando o campo `ibge` do ViaCEP; ambas as
+integrações têm timeout de 5s e, se qualquer parte da confirmação falhar — inclusive a
+obtenção do código IBGE —, o cadastro é recusado sem gravar nada. A auditoria
+(`CreatedAt`/`UpdatedAt`, UTC, `UpdatedAt` anulável) existe apenas na raiz do agregado
+`Customer`. A Web API é a única fonte da verdade das regras de negócio, e a Web apenas
+espelha a sinalização visual e formata as datas para exibição.
 
 ## Technical Context
 
@@ -24,7 +30,8 @@ sinalização visual.
 
 **Primary Dependencies**: ASP.NET Core Web API (Api), Blazor sobre .NET 10 (Web),
 Entity Framework Core 10 com `Npgsql.EntityFrameworkCore.PostgreSQL` (Infrastructure),
-`HttpClient` nomeado para ViaCEP e para a API de localidades do IBGE.
+`HttpClient` nomeado para ViaCEP e para a API de localidades do IBGE, `TimeProvider`
+(abstração de tempo nativa do .NET) para os campos de auditoria.
 
 **Storage**: PostgreSQL 18, já configurado em `docker-compose.yml` na raiz do
 repositório (porta `5433` no host, credenciais em `.env`/`.env.example`). Nenhum
@@ -34,7 +41,9 @@ repositório (porta `5433` no host, credenciais em `.env`/`.env.example`). Nenhu
 Testcontainers (`Testcontainers.PostgreSql`, imagem `postgres:18`) para testes de
 integração de Infrastructure e Api; `WebApplicationFactory` para testes de contrato da
 Api; `HttpMessageHandler` fake para isolar ViaCEP/IBGE nos testes (ver
-[research.md](./research.md) seção 7).
+[research.md](./research.md) seção 7); `FakeTimeProvider`
+(`Microsoft.Extensions.TimeProvider.Testing`) para verificar as datas de auditoria de
+forma determinística (seção 9).
 
 **Target Platform**: Api como serviço ASP.NET Core (Linux/Docker ou execução local);
 Web como aplicação Blazor consumindo a Api via HTTP.
@@ -48,29 +57,70 @@ cadastrados (SC-004); confirmação do endereço a partir do CEP em menos de 2s 
 vezes (SC-005); suportar 100 usuários simultâneos sem degradação perceptível (SC-010).
 
 **Constraints**: timeout de 5s para considerar ViaCEP/IBGE indisponíveis (FR-038,
-esclarecido na spec); nenhum endereço não confirmado é persistido; paginação padrão de
-20 itens por página (FR-041); limites de tamanho de campo (nome 200, e-mail 254,
-logradouro/complemento/bairro 100, número do endereço 10 — FR-008, FR-008a).
+esclarecido na spec); nenhum endereço não confirmado é persistido, e nenhum endereço é
+gravado sem o código IBGE do município (FR-032); o código IBGE nunca trafega em respostas
+da Api nem aparece na interface (FR-032, FR-032a); datas de auditoria armazenadas e
+trafegadas em UTC, exibidas em `America/Sao_Paulo` no formato `dd/MM/yyyy HH:mm:ss`
+(FR-048a); paginação padrão de 20 itens por página (FR-041); limites de tamanho de campo
+(nome 200, e-mail 254, logradouro/complemento/bairro 100, número do endereço 10 — FR-008,
+FR-008a).
 
-**Scale/Scope**: 4 histórias de usuário, 47 requisitos funcionais, 4 entidades
-(Cliente, Endereco, Telefone, AplicativoMensagem — ver [data-model.md](./data-model.md)),
-2 integrações externas (ViaCEP, IBGE), sem autenticação (fora de escopo desta feature).
+**Scale/Scope**: 4 histórias de usuário, 53 requisitos funcionais, 4 entidades
+(`Customer`, `Address`, `Phone`, `PhoneMessagingApp` — ver
+[data-model.md](./data-model.md)), 2 integrações externas (ViaCEP, IBGE), sem autenticação
+(fora de escopo desta feature).
 
 ## Constitution Check
 
 *GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
 
+### Avaliação inicial (antes da Fase 0)
+
 | Princípio | Avaliação |
 |---|---|
-| I. Idioma e Convenções | Specs/plano/pesquisa em pt-BR; identificadores de código em inglês (`Cliente` → `Customer`? **Não**: a Constituição exige identificadores em inglês seguindo convenções .NET, mas os nomes de domínio desta feature são conceitos de negócio em pt-BR nos documentos — no código, classes/propriedades serão nomeadas em inglês, ex. `Customer`, `Address`, `Phone`, `MessagingApp`, mantendo os documentos de spec/plano em pt-BR. Sem violação. |
+| I. Idioma e Convenções | Specs, plano e pesquisa em pt-BR. No código, identificadores em inglês: classes (`Customer`, `Address`, `Phone`, `PhoneMessagingApp`), propriedades (`FullName`, `ZipCode`), segmentos de namespace (`Customers`, `Addresses`, `Phones`, `Persistence`), colunas (`full_name`) e rotas/campos JSON da Api. O prefixo `CadastroCliente` dos projetos é mantido como nome próprio do produto. Comentários `///` em pt-BR. Sem violação. |
 | II. Arquitetura em Camadas | Plano usa exatamente Domain, Application, Infrastructure, Api, Web, com Web consumindo somente a Api via HTTP e sem regra de negócio na Web nem nos controllers da Api (orquestração HTTP apenas). Sem violação. |
 | III. Qualidade de Código (SOLID/Clean Code) | Será verificado na implementação/tasks; nenhuma decisão de plano colide com o princípio. |
-| IV. Testes Automatizados | xUnit, Testcontainers com Postgres real, proibição de EF InMemory e de FluentAssertions respeitadas no plano de testes (ver Technical Context e research.md seção 7). Sem violação. |
-| V. Simplicidade e Escopo da Spec | Nenhum elemento do plano excede o que a spec descreve (sem autenticação, sem edição/exclusão, sem retry automático de CEP). Sem violação. |
-| VI. Validação e Tratamento de Erros | Todas as respostas de erro do contrato (`contracts/clientes-api.md`) usam ProblemDetails; validação ocorre na borda (Api) antes de alcançar Application/Domain. Sem violação. |
+| IV. Testes Automatizados | xUnit, Testcontainers com Postgres real, proibição de EF InMemory e de FluentAssertions respeitadas no plano de testes (ver Technical Context e [research.md](./research.md) seção 7). Sem violação. |
+| V. Simplicidade e Escopo da Spec | Nenhum elemento do plano excede o que a spec descreve (sem autenticação, sem edição/exclusão, sem retry automático de CEP, sem cache de municípios). Sem violação. |
+| VI. Validação e Tratamento de Erros | Todas as respostas de erro do contrato ([contracts/clientes-api.md](./contracts/clientes-api.md)) usam ProblemDetails; validação ocorre na borda (Api) antes de alcançar Application/Domain. Sem violação. |
+| VII. Auditoria de Agregados Persistidos | `CreatedAt`/`UpdatedAt` apenas em `Customer` (raiz), em UTC, com `UpdatedAt` anulável; `Address`, `Phone` e `PhoneMessagingApp` sem campos de auditoria; preenchimento via `TimeProvider` injetado; DTOs de entrada não declaram esses campos. Sem violação. |
 
-**Resultado**: nenhuma violação identificada. Seção "Complexity Tracking" não é
+**Resultado inicial**: nenhuma violação identificada.
+
+### Reavaliação (após a Fase 1 de design)
+
+Os artefatos gerados foram conferidos contra os sete princípios:
+
+- **I**: [data-model.md](./data-model.md) traz a tabela de mapeamento pt-BR → identificadores
+  em inglês; o contrato expõe rotas e campos JSON em inglês espelhando os DTOs. ✅
+- **II**: o contrato não expõe nenhuma operação que exija decisão de negócio no cliente; a
+  única lógica atribuída à Web é conversão de fuso e formatação de data para exibição
+  ([research.md](./research.md) seção 10), que é apresentação, não regra. ✅
+- **III**: nada no design força classes grandes ou duplicação; a resolução
+  CEP → município/UF → código IBGE fica em um único caso de uso de Application reutilizado
+  pelo lookup de CEP e pelo cadastro. ✅
+- **IV**: [quickstart.md](./quickstart.md) documenta a execução dos testes com
+  Testcontainers e `FakeTimeProvider`; nenhuma regra de negócio do design depende de
+  infraestrutura não testável. ✅
+- **V**: o design não acrescentou nada além da spec. A única capacidade implementada sem
+  fluxo de UI correspondente é o método de domínio que atualiza `UpdatedAt`, exigido pelo
+  Princípio VII e por FR-010a, ainda que nos fluxos desta feature ele nunca seja acionado
+  (ver "Nota de escopo" abaixo). ✅
+- **VI**: todos os caminhos de erro do contrato mapeiam para ProblemDetails, com a distinção
+  explícita entre dado inválido (422) e fonte oficial indisponível (503). ✅
+- **VII**: conferido no data-model (campos apenas na raiz, `UpdatedAt` anulável, UTC) e no
+  contrato (campos ausentes das requisições); o [quickstart.md](./quickstart.md) inclui
+  consultas SQL de verificação de conformidade. ✅
+
+**Resultado pós-design**: nenhuma violação identificada. Seção "Complexity Tracking" não é
 necessária.
+
+**Nota de escopo (Princípio V × Princípio VII)**: a spec declara que, nos fluxos desta
+feature, `UpdatedAt` permanece sempre nulo, pois editar/excluir está fora de escopo. O
+campo e o método de domínio que o atualiza existem mesmo assim, por exigência direta do
+Princípio VII e de FR-010a — não como antecipação de funcionalidade futura. Nenhuma tela,
+endpoint ou caso de uso de alteração é criado nesta feature.
 
 ## Project Structure
 
@@ -94,24 +144,25 @@ CadastroClienteSDD.sln
 
 src/
 ├── CadastroCliente.Domain/
-│   ├── Clientes/            # entidade Customer, value objects (Cpf, Email)
-│   ├── Enderecos/           # entidade Address
-│   └── Telefones/           # entidades Phone, MessagingApp
+│   ├── Customers/           # Customer (raiz do agregado, auditoria), value objects Cpf e Email
+│   ├── Addresses/           # Address (sem auditoria própria)
+│   └── Phones/              # Phone, PhoneMessagingApp (sem auditoria própria)
 ├── CadastroCliente.Application/
-│   ├── Clientes/            # casos de uso: CriarCliente, ListarClientes, ObterCliente
-│   └── Enderecos/           # caso de uso: ConsultarCep (orquestra ViaCEP + IBGE)
+│   ├── Customers/           # casos de uso: CreateCustomer, ListCustomers, GetCustomer
+│   └── Addresses/           # ResolveAddress (ViaCEP + IBGE, inclui código IBGE)
 ├── CadastroCliente.Infrastructure/
-│   ├── Persistencia/        # DbContext, configurações EF Core, migrations
-│   └── IntegracoesExternas/ # clientes HTTP para ViaCEP e IBGE
+│   ├── Persistence/         # DbContext, configurações EF Core, migrations
+│   └── ExternalServices/    # clientes HTTP para ViaCEP e IBGE
 ├── CadastroCliente.Api/
-│   └── Controllers/         # ClientesController, EnderecosController (orquestração HTTP)
+│   └── Controllers/         # CustomersController, AddressesController (orquestração HTTP)
 └── CadastroCliente.Web/
-    ├── Pages/               # Cadastro.razor, Consulta.razor, DetalheCliente.razor
-    └── Services/            # cliente HTTP da Web API (HttpClient tipado)
+    ├── Pages/               # cadastro, consulta e detalhe do cliente
+    ├── Components/          # modal de auditoria (<dialog>), campos com sinalização de erro
+    └── Services/            # cliente HTTP tipado da Web API
 
 tests/
-├── CadastroCliente.Domain.Tests/          # regras de negócio (Cpf, agregado Customer)
-├── CadastroCliente.Application.Tests/     # casos de uso (com fakes de repositório/HTTP)
+├── CadastroCliente.Domain.Tests/          # regras de negócio (Cpf, agregado Customer, auditoria)
+├── CadastroCliente.Application.Tests/     # casos de uso (fakes de repositório/HTTP, FakeTimeProvider)
 ├── CadastroCliente.Infrastructure.Tests/  # EF Core + Testcontainers (Postgres real)
 └── CadastroCliente.Api.Tests/             # contrato/integração via WebApplicationFactory
 ```
@@ -119,7 +170,8 @@ tests/
 **Structure Decision**: aplicação web com dois executáveis .NET (Api e Web/Blazor) sobre
 três camadas internas compartilhadas (Domain, Application, Infrastructure), em
 `src/`, conforme Princípio II da Constituição. Testes espelham a mesma divisão em
-`tests/`, um projeto por camada relevante, conforme Princípio IV.
+`tests/`, um projeto por camada relevante, conforme Princípio IV. Segmentos de namespace em
+inglês, conforme Princípio I.
 
 ## Complexity Tracking
 
