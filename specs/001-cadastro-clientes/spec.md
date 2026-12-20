@@ -18,10 +18,6 @@
 - Q: Existe um número máximo de endereços e de telefones que um cliente pode cadastrar? → A: não, sem limite máximo nesta especificação
 - Q: Qual deve ser o tempo máximo de espera (timeout) para considerar a fonte oficial de CEP/IBGE indisponível? → A: 5 segundos
 
-### Session 2026-12-19
-
-- Q: A spec deve nomear o fornecedor da consulta de CEP? → A: não; usar "serviço oficial de consulta de CEP" (sem fornecedor); a escolha do serviço é decisão técnica do plano
-
 ### Session 2026-12-17
 
 - Q: Em que fuso horário e formato as datas de criação e de última alteração devem ser exibidas na modal de auditoria? → A: armazenadas em UTC e exibidas convertidas para o horário de Brasília (America/Sao_Paulo), no formato `dd/MM/yyyy HH:mm:ss`
@@ -33,6 +29,7 @@
 
 ### Session 2026-12-19
 
+- Q: A spec deve nomear o fornecedor da consulta de CEP? → A: não; usar "serviço oficial de consulta de CEP" (sem fornecedor); a escolha do serviço é decisão técnica do plano
 - Q: Na consulta de um cliente com vários endereços (ou telefones), a marcação de "principal" aparece em todos os itens da lista ou apenas no item marcado? → A: todos os itens aparecem na consulta, mas a marcação de principal é exibida exclusivamente no item marcado como principal; os demais aparecem sem essa marcação
 
 ### Session 2026-12-20
@@ -42,6 +39,10 @@
 - Q: No campo único de busca, como o sistema decide se o texto digitado é documento ou trecho de nome, agora que o CNPJ pode conter letras? → A: não há detecção de tipo; a busca é por correspondência parcial no nome OU no documento, apresentando a união dos resultados (digitar "AB" traz todos os clientes cujo nome contém "AB" e todos cujo documento contém "AB")
 - Q: Como o documento deve ser armazenado e comparado para garantir que não se repita na base, agora que o CNPJ pode ter letras? → A: normalizado para maiúsculas e sem pontuação ao gravar; unicidade e busca ignoram pontuação e diferenças de maiúsculas/minúsculas
 - Q: Ao abrir a tela de cadastro, o tipo de pessoa já vem com uma opção marcada? → A: sim, "Pessoa física" vem pré-selecionado; o usuário troca para jurídica se quiser, e o tipo nunca fica em branco
+- Q: O município e a UF, preenchidos a partir do CEP, podem ser editados pelo usuário? → A: não; são preenchidos pelo CEP e exibidos somente para conferência, em modo somente leitura — a divergência entre município/UF e CEP só é verificável na revalidação da API
+- Q: Qual é exatamente o formato válido de um número de telefone? → A: 10 ou 11 dígitos após remover a formatação, sendo os dois primeiros o DDD, que deve estar entre 11 e 99
+- Q: Como conciliar a meta de 2 segundos da conferência do CEP com o timeout de 5 segundos da fonte oficial? → A: os 2 segundos são meta desejável de experiência, não critério de recusa; apenas o timeout de 5 segundos define a indisponibilidade da fonte oficial
+- Q: Os critérios de desempenho SC-004 (listagem/busca < 1s com 10.000 clientes) e SC-010 (100 usuários simultâneos) fazem parte da verificação automatizada desta feature? → A: não; ficam explicitamente fora da verificação automatizada desta feature
 
 ## Cenários de Usuário e Testes *(obrigatório)*
 
@@ -211,12 +212,16 @@ telefone são exibidos.
    telefone.
 5. **Dado** um telefone sendo informado, **Quando** o usuário indica o aplicativo "outro",
    **Então** o sistema exige o nome do aplicativo e o registra junto ao telefone.
-6. **Dado** um telefone com número em formato inválido, **Quando** o usuário aciona
-   salvar, **Então** nenhum cliente é registrado e aquele telefone é sinalizado em
-   vermelho com a mensagem de que o número é inválido.
-7. **Dado** um cadastro sem nenhum telefone informado, **Quando** o usuário aciona salvar,
+6. **Dado** um telefone com número em formato inválido — menos de 10 ou mais de 11
+   dígitos, ou DDD fora da faixa de 11 a 99 —, **Quando** o usuário aciona salvar, **Então**
+   nenhum cliente é registrado e aquele telefone é sinalizado em vermelho com a mensagem de
+   que o número é inválido.
+7. **Dado** um telefone com 10 dígitos (fixo) e outro com 11 dígitos (móvel), ambos com DDD
+   válido, **Quando** o usuário aciona salvar, **Então** os dois telefones são aceitos, pois
+   ambos os comprimentos são válidos.
+8. **Dado** um cadastro sem nenhum telefone informado, **Quando** o usuário aciona salvar,
    **Então** o cliente é registrado normalmente, pois telefones não são obrigatórios.
-8. **Dado** um telefone adicionado por engano, **Quando** o usuário o remove antes de
+9. **Dado** um telefone adicionado por engano, **Quando** o usuário o remove antes de
    salvar, **Então** o telefone não é registrado e, se ele era o principal, o sistema
    volta a exigir a marcação de um telefone principal entre os restantes.
 
@@ -245,20 +250,22 @@ endereço que foi marcado como principal.
    base do serviço oficial de consulta de CEP e aciona a inclusão do endereço, **Então** o
    sistema
    apresenta o logradouro, o bairro, o município e a UF correspondentes àquele CEP para
-   conferência do usuário, obtém o código IBGE daquele município para registro junto ao
-   endereço e inclui o endereço na lista já validado.
+   conferência do usuário — com município e UF em modo somente leitura —, obtém o código
+   IBGE daquele município para registro junto ao endereço e inclui o endereço na lista já
+   validado.
 2. **Dado** um endereço cujo CEP não existe na fonte oficial, **Quando** o usuário aciona a
    inclusão desse endereço, **Então** o endereço não é incluído na lista, o campo CEP é
    sinalizado em vermelho com a mensagem de que o CEP não foi encontrado, e os endereços já
    incluídos e o restante do cadastro permanecem inalterados.
-3. **Dado** um endereço cujo município e UF não correspondem a um município existente na
-   fonte oficial do IBGE, **Quando** o usuário aciona a inclusão desse endereço, **Então**
-   o endereço não é incluído na lista e os campos município e UF são sinalizados em
-   vermelho com a mensagem de que a combinação não é válida.
-4. **Dado** um endereço cujo município e UF divergem dos retornados pela fonte oficial
-   para o CEP informado, **Quando** o usuário aciona a inclusão desse endereço, **Então** o
-   endereço não é incluído na lista e o sistema sinaliza a divergência entre o CEP e o
-   município informado.
+3. **Dado** um CEP existente na fonte oficial cujo município e UF retornados não
+   correspondem a nenhum município da fonte oficial do IBGE, **Quando** o usuário aciona a
+   inclusão desse endereço, **Então** o endereço não é incluído na lista e o sistema informa
+   que não foi possível confirmar o município do CEP, pedindo nova tentativa, pois o código
+   IBGE não pôde ser resolvido.
+4. **Dado** um endereço cujo CEP foi confirmado, **Quando** o usuário tenta alterar o
+   município ou a UF apresentados, **Então** não consegue: os dois campos são preenchidos
+   exclusivamente a partir do CEP e exibidos em modo somente leitura, de forma que nunca
+   divergem do CEP no preenchimento da tela.
 5. **Dado** um cadastro em preenchimento, **Quando** o usuário adiciona dois ou mais
    endereços e marca um deles como principal, **Então** o cliente é registrado com todos os
    endereços informados e com a marcação de principal preservada.
@@ -328,6 +335,16 @@ endereço que foi marcado como principal.
 - O que acontece quando há exatamente um telefone (ou endereço) informado e ele não foi
   marcado como principal? O sistema o marca como principal automaticamente, por ser o
   único.
+- O que acontece quando o telefone é informado com 9 dígitos, com 12 dígitos ou com DDD
+  fora da faixa de 11 a 99 (por exemplo `0912345678`)? O telefone é sinalizado em vermelho
+  com a mensagem de que o número é inválido.
+- O que acontece quando o telefone é digitado com formatação (`(11) 98765-4321`)? É aceito:
+  a pontuação e os espaços são desconsiderados, e a validação de 10/11 dígitos e de DDD
+  recai sobre os dígitos restantes.
+- O que acontece quando o usuário quer corrigir o município ou a UF trazidos pelo CEP? Não
+  consegue — os dois campos vêm do CEP em modo somente leitura. Se os dados do CEP
+  estiverem errados, o caminho é informar outro CEP; a correção da base é responsabilidade
+  da fonte oficial.
 - O que acontece quando o usuário informa o aplicativo de mensagem "outro" sem dizer qual?
   O campo do nome do aplicativo é sinalizado em vermelho.
 - O que acontece quando o CEP é informado com menos dígitos do que o esperado? O endereço
@@ -447,7 +464,14 @@ endereço que foi marcado como principal.
 - **FR-022**: O sistema DEVE remover automaticamente a marcação de principal do telefone
   anterior quando o usuário marcar outro telefone como principal.
 - **FR-023**: O sistema DEVE recusar o cadastro quando um número de telefone informado não
-  estiver em formato válido.
+  estiver em formato válido. Um número é válido quando, desconsiderada toda a formatação
+  (pontuação e espaços), restarem **10 ou 11 dígitos**, sendo os **2 primeiros o DDD**, que
+  DEVE estar **entre 11 e 99**. Qualquer outro comprimento ou um DDD fora dessa faixa torna
+  o número inválido. O DDD NÃO é conferido contra a lista de DDDs efetivamente em uso no
+  país — a validação é de faixa, não de existência.
+- **FR-023a**: O sistema DEVE armazenar o número de telefone contendo apenas os dígitos,
+  sem a formatação digitada pelo usuário, e DEVE aplicar a regra de telefone repetido
+  (FR-024) sobre essa forma normalizada.
 - **FR-024**: O sistema DEVE recusar o cadastro quando o mesmo número de telefone for
   informado mais de uma vez para o mesmo cliente.
 - **FR-025**: O sistema DEVE permitir indicar, para cada telefone, em quais aplicativos de
@@ -485,17 +509,30 @@ endereço que foi marcado como principal.
 - **FR-034**: O sistema DEVE recusar a inclusão do endereço na lista quando o CEP informado
   não existir na base do serviço oficial de consulta de CEP.
 - **FR-035**: O sistema DEVE recusar a inclusão do endereço na lista quando a combinação de
-  município e UF informada não existir na fonte oficial de municípios do IBGE.
-- **FR-036**: O sistema DEVE recusar a inclusão do endereço na lista quando o município ou a
-  UF informados divergirem dos correspondentes ao CEP na fonte oficial.
+  município e UF obtida para o CEP não existir na fonte oficial de municípios do IBGE —
+  situação em que o código IBGE não pode ser resolvido e que recebe o tratamento de
+  indisponibilidade de fonte oficial previsto no FR-038.
+- **FR-036**: A API DEVE recusar o salvamento quando o município ou a UF recebidos
+  divergirem dos correspondentes ao CEP na fonte oficial, como parte da revalidação prevista
+  no FR-040c. Como a tela não permite editar município e UF (FR-037a), essa divergência não
+  pode ser produzida pelo preenchimento normal: a verificação existe como garantia da borda
+  contra dados adulterados ou envelhecidos entre a inclusão e o salvamento.
 - **FR-037**: O sistema DEVE apresentar ao usuário, a partir do CEP informado, o
   logradouro, o bairro, o município e a UF obtidos da fonte oficial, para conferência, no
   momento da validação da inclusão do endereço.
+- **FR-037a**: O sistema DEVE preencher o município e a UF exclusivamente a partir do CEP
+  confirmado na fonte oficial e DEVE apresentá-los em modo somente leitura. O usuário NÃO
+  DEVE conseguir editar esses dois campos em nenhum momento; para alterá-los, é preciso
+  informar outro CEP. Por não serem editáveis, município e UF nunca são sinalizados como
+  campos inválidos no preenchimento da tela.
 - **FR-038**: O sistema DEVE informar a indisponibilidade quando não for possível consultar
   as fontes oficiais, sem registrar endereço não confirmado: na inclusão, o endereço NÃO
   DEVE ser incluído na lista; na revalidação do salvamento (FR-040c), o salvamento DEVE ser
   recusado. Uma fonte oficial é considerada indisponível quando não responde dentro de 5
-  segundos.
+  segundos — esse timeout é o **único** limite que define indisponibilidade. A meta de 2
+  segundos para a conferência do CEP (SC-005) é alvo desejável de experiência e NÃO DEVE ser
+  usada como critério de recusa: uma resposta que chegue entre 2 e 5 segundos é aceita
+  normalmente.
 - **FR-039**: O sistema DEVE validar o formato do CEP antes de consultar a fonte oficial, e
   DEVE sinalizar o campo sem realizar a consulta quando o formato for inválido.
 - **FR-040**: Usuários DEVEM conseguir remover, antes de salvar, um endereço adicionado por
@@ -567,11 +604,13 @@ endereço que foi marcado como principal.
 - **Endereço**: localização associada a um cliente, confirmada contra as fontes oficiais no
   momento em que é incluído na tela e revalidada pela API no salvamento. Composto por CEP,
   logradouro, número (ou a indicação de que não possui número), complemento (opcional),
-  bairro, município, UF e o código IBGE do município (obtido na validação junto à fonte
+  bairro, município e UF (estes dois preenchidos a partir do CEP e não editáveis pelo
+  usuário — ver FR-037a) e o código IBGE do município (obtido na validação junto à fonte
   oficial do IBGE, não informado pelo usuário e não exibido na interface). Exatamente um endereço do cliente é o
   principal. Não possui data de criação ou de alteração própria — pertence ao agregado
   do Cliente.
-- **Telefone**: número de contato associado a um cliente. Exatamente um telefone do
+- **Telefone**: número de contato associado a um cliente, armazenado apenas com os dígitos
+  (10 ou 11, iniciados por um DDD entre 11 e 99 — ver FR-023). Exatamente um telefone do
   cliente é o contato principal. Um telefone pode estar associado a nenhum ou a vários
   aplicativos de mensagem. Não possui data de criação ou de alteração própria — pertence
   ao agregado do Cliente.
@@ -592,9 +631,13 @@ endereço que foi marcado como principal.
   apenas pela sinalização e pelas mensagens na tela, sem consultar documentação ou
   suporte.
 - **SC-004**: 95% das listagens e buscas apresentam o resultado em menos de 1 segundo, com
-  10.000 clientes cadastrados na base.
+  10.000 clientes cadastrados na base. *(Meta de desempenho — **fora da verificação
+  automatizada desta feature**; ver nota abaixo.)*
 - **SC-005**: a conferência do endereço a partir do CEP é apresentada ao usuário, no
-  momento da inclusão do endereço, em menos de 2 segundos em 95% das vezes.
+  momento da inclusão do endereço, em menos de 2 segundos em 95% das vezes. *(Meta desejável
+  de experiência, não critério de recusa: a indisponibilidade da fonte oficial é definida
+  exclusivamente pelo timeout de 5 segundos do FR-038, de modo que uma resposta entre 2 e 5
+  segundos é aceita. **Fora da verificação automatizada desta feature**.)*
 - **SC-006**: 100% das tentativas de cadastrar um cliente com documento já existente são
   recusadas — ao final de um teste com 1.000 cadastros concorrentes do mesmo documento,
   existe exatamente um cliente na base.
@@ -608,7 +651,16 @@ endereço que foi marcado como principal.
 - **SC-009**: um usuário localiza um cliente específico por nome ou documento em menos de 30
   segundos a partir da tela de consulta.
 - **SC-010**: o sistema atende 100 usuários usando o cadastro e a consulta simultaneamente
-  sem degradação perceptível no tempo de resposta.
+  sem degradação perceptível no tempo de resposta. *(Meta de capacidade, de caráter
+  qualitativo — **fora da verificação automatizada desta feature**; ver nota abaixo.)*
+
+**Nota sobre os critérios de desempenho (SC-004, SC-005 e SC-010)**: por decisão explícita,
+esses três critérios **não** fazem parte da verificação automatizada desta feature — não há
+teste de carga, benchmark nem teste de concorrência entre os entregáveis. Eles permanecem
+registrados como metas de desempenho a serem medidas em uma iniciativa posterior, quando
+serão convertidos em limites numéricos verificáveis (por exemplo, p95/p99 sob carga
+definida). Nenhuma recusa funcional do sistema depende deles. Os demais critérios de sucesso
+permanecem verificáveis nesta feature.
 
 ## Premissas
 
@@ -663,14 +715,24 @@ endereço que foi marcado como principal.
   contém letras e qualquer heurística de detecção poderia esconder clientes existentes.
 - **Campos do endereço** (CEP, logradouro, número, complemento, bairro, município, UF)
   seguem o padrão usual de endereçamento brasileiro; a descrição citou explicitamente
-  apenas CEP, município e UF.
-- **Formato do telefone**: assume-se número brasileiro, fixo ou móvel, com DDD. Código de
-  país e ramal não fazem parte desta feature.
+  apenas CEP, município e UF. O CEP é o único campo de endereço que o usuário informa e que
+  dispara a consulta às fontes oficiais; município e UF são **derivados** do CEP e não
+  editáveis (FR-037a), de modo que a tela não tem como produzir divergência entre eles e o
+  CEP — a verificação de divergência (FR-036) atua apenas na revalidação da API.
+- **Formato do telefone**: assume-se número brasileiro, fixo ou móvel, com DDD — 10 dígitos
+  para fixo e 11 para móvel, com DDD entre 11 e 99 (FR-023). A validação do DDD é de faixa
+  numérica, e não de existência: não se mantém nesta feature uma lista dos DDDs em uso no
+  país, para evitar uma tabela que envelhece sem dono. Código de país e ramal não fazem
+  parte desta feature.
 - A **data de nascimento/fundação** é opcional por não constar na lista de campos
   obrigatórios da descrição. É um único campo no registro do cliente, apenas rotulado
   conforme o tipo de pessoa, e a regra de não aceitar data futura vale para os dois tipos.
 - Não há importação em massa, exportação de relatórios, integração com CRM nem histórico
   de alterações nesta feature.
+- **Desempenho**: as metas de desempenho e capacidade (SC-004, SC-005 e SC-010) ficam fora
+  da verificação automatizada desta feature, conforme a nota em "Critérios de Sucesso".
+  Assume-se que o dimensionamento adequado (índices de busca, por exemplo) é feito no
+  desenho, mas nenhum teste de carga, benchmark ou teste de concorrência é entregue aqui.
 - **LGPD**: os dados cadastrados são dados pessoais. Esta feature assume a coleta e o
   armazenamento mínimos descritos acima; gestão de consentimento, anonimização e
   atendimento a pedidos de titular não fazem parte desta feature.
