@@ -105,10 +105,17 @@ Premissas).
 | `HasNoNumber` | bool | sim (padrão `false`) | indica que o imóvel não possui número |
 | `Complement` | string(100) | não | único campo opcional do endereço (FR-032) |
 | `District` | string(100) | sim | preenchido a partir do ViaCEP para conferência |
-| `City` | string(100) | sim | deve existir na fonte do IBGE para a UF informada (FR-035); deve coincidir com o retorno do ViaCEP para o CEP (FR-036) |
-| `State` | string(2) | sim | mesma regra de validação/divergência acima |
+| `City` | string(100) | sim | preenchido exclusivamente a partir do CEP confirmado e exibido somente para leitura — não editável pelo usuário (FR-037a); deve existir na fonte do IBGE (FR-035); deve coincidir com o retorno do ViaCEP para o CEP na revalidação do salvamento (FR-036) |
+| `State` | string(2) | sim | mesma origem e mesmas regras de validação/divergência acima |
 | `CityIbgeCode` | string(7) | sim | **dado interno**: obtido sempre da API de localidades do IBGE a partir do município/UF confirmados (FR-032a); o campo `ibge` do ViaCEP é ignorado; nunca informado pelo usuário, nunca devolvido pela Api e nunca exibido na interface (FR-032); se não puder ser obtido, o cadastro é recusado como indisponibilidade da fonte oficial (FR-038) |
 | `IsPrimary` | bool | sim (padrão `false`) | exatamente um `true` por cliente, quando há endereços (FR-029) |
+
+Os limites de `Street`, `Complement` e `District` (100) e de `Number` (10) são aplicados em
+três pontos independentes: limitação de digitação na UI (FR-008a), validação na borda da
+Api com chave de erro `422` indexada (`addresses[i].street`, `addresses[i].complement`,
+`addresses[i].district`, `addresses[i].number` — ver
+[contracts/clientes-api.md](./contracts/clientes-api.md)) e o comprimento da coluna. A
+validação na borda é a que vale para requisições que não venham da tela (Princípio VI).
 
 Sem campos de auditoria próprios (Princípio VII, FR-010a).
 
@@ -120,7 +127,7 @@ Associado a um `Customer`.
 |---|---|---|---|
 | `Id` | Guid | sim (gerado pelo sistema) | único |
 | `CustomerId` | Guid | sim | FK para `Customer` |
-| `Number` | string (normalizado, apenas dígitos, com DDD) | sim | formato válido de telefone brasileiro (fixo ou móvel, com DDD) (FR-023); não pode se repetir para o mesmo cliente (FR-024) |
+| `Number` | string(11), normalizado (apenas dígitos, com DDD) | sim | 10 dígitos (fixo) ou 11 dígitos (móvel) após remover a formatação, sendo os 2 primeiros o DDD, entre 11 e 99 (FR-023, FR-023a); a coluna é dimensionada pelo maior dos dois comprimentos aceitos — 11 — já que só a forma normalizada é persistida; não pode se repetir para o mesmo cliente (FR-024) |
 | `IsPrimary` | bool | sim (padrão `false`) | exatamente um `true` por cliente, quando há telefones (FR-020) |
 
 Relacionamento: 1 Telefone → 0..N `PhoneMessagingApp`.
@@ -155,6 +162,9 @@ Sem campos de auditoria próprios (Princípio VII, FR-010a).
   A migration habilita as extensões `unaccent` e `pg_trgm`.
 - `addresses.customer_id`, `phones.customer_id`, `phone_messaging_apps.phone_id`: índices
   de chave estrangeira padrão.
+- `phones.number`: `varchar(11) NOT NULL` — comprimento canônico da coluna, dimensionado
+  pelo maior formato aceito (11 dígitos, móvel) sobre a forma normalizada, já que a
+  formatação digitada nunca é persistida (FR-023, FR-023a).
 - `phones`: índice único composto em (`customer_id`, `number`) para impedir duplicidade de
   número no mesmo cliente (FR-024).
 - `customers.created_at` e `customers.updated_at`: `timestamp with time zone`, sempre

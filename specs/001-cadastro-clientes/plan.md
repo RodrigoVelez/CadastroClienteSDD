@@ -96,9 +96,14 @@ da Api nem aparece na interface (FR-032, FR-032a); datas de auditoria armazenada
 trafegadas em UTC, exibidas em `America/Sao_Paulo` no formato `dd/MM/yyyy HH:mm:ss`
 (FR-048a); paginação padrão de 20 itens por página (FR-041); limites de tamanho de campo
 (nome 200, e-mail 254, documento 14, logradouro/complemento/bairro 100, número do endereço
-10 — FR-008, FR-008a).
+10, telefone 11 na forma normalizada — FR-008, FR-008a, FR-023), todos validados na borda da
+Api com chave de erro `422` própria, inclusive os de logradouro, bairro e complemento
+(Princípio VI — ver [contracts/clientes-api.md](./contracts/clientes-api.md)); município e
+UF preenchidos exclusivamente pelo CEP confirmado e exibidos em modo somente leitura, sem
+edição pelo usuário (FR-037a) — por isso o lookup de CEP não recebe município/UF por query
+param e a divergência de FR-036 só é verificável na revalidação do `POST`.
 
-**Scale/Scope**: 4 histórias de usuário, 63 requisitos funcionais, 11 critérios de sucesso,
+**Scale/Scope**: 4 histórias de usuário, 62 requisitos funcionais, 11 critérios de sucesso,
 4 entidades (`Customer`, `Address`, `Phone`, `PhoneMessagingApp`), 2 value objects
 (`Document`, `Email`) e 2 enums (`PersonType`, `MessagingApp`) — ver
 [data-model.md](./data-model.md); 2 integrações externas (ViaCEP, IBGE), sem autenticação
@@ -162,7 +167,10 @@ Os artefatos gerados foram conferidos contra os sete princípios:
   indisponível (503). A violação do índice único de `document` é traduzida em Application
   para um resultado de negócio, sem vazar a exceção do provider. Os erros de
   endereço são indexados (`addresses[i]`) tanto na inclusão quanto na revalidação do
-  salvamento, para que o usuário saiba qual endereço falhou (FR-040a, FR-040c). ✅
+  salvamento, para que o usuário saiba qual endereço falhou (FR-040a, FR-040c). Todo campo
+  de entrada com limite de tamanho tem chave de erro `422` no contrato — incluindo
+  logradouro, bairro e complemento —, de modo que nenhum limite fica a cargo apenas da UI e
+  da constraint de banco. ✅
 - **VII**: conferido no data-model (campos apenas na raiz, `UpdatedAt` anulável, UTC) e no
   contrato (campos ausentes das requisições); o [quickstart.md](./quickstart.md) inclui
   consultas SQL de verificação de conformidade. ✅

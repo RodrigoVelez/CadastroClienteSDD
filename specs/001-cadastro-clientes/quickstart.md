@@ -152,9 +152,11 @@ ver a seção "Validação de endereço em dois momentos" em
 2. Informar um CEP inexistente e acionar a inclusão. **Esperado**: o endereço **não** entra
    na lista, campo CEP sinalizado com "CEP não encontrado", e os endereços já incluídos e
    o restante do formulário permanecem intactos (cenário 2).
-3. Informar um município/UF que não corresponde ao retornado pelo ViaCEP para o CEP e
-   acionar a inclusão. **Esperado**: endereço não incluído, divergência sinalizada nos
-   campos município/UF (cenário 4); idem para município/UF inexistente no IBGE (cenário 3).
+3. Tentar alterar os campos município e UF preenchidos pelo CEP. **Esperado**: ambos estão
+   em modo somente leitura e não aceitam digitação (FR-037a); só mudam ao informar outro
+   CEP. A divergência município/UF × CEP (FR-036) e o município/UF inexistente no IBGE
+   (FR-035) não são produzíveis pela tela — para exercitá-los, enviar o `POST` diretamente
+   (passo 10).
 4. Informar um CEP com menos dígitos que o esperado e acionar a inclusão. **Esperado**:
    campo CEP sinalizado por formato inválido **sem** nenhuma chamada à fonte oficial
    (FR-039 — conferir na aba de rede do navegador ou no log da Api).
@@ -181,6 +183,17 @@ ver a seção "Validação de endereço em dois momentos" em
    aquele endereço ou tentar novamente (cenário 12, FR-040c).
 9. Remover o endereço que falhou e salvar de novo. **Esperado**: cadastro concluído com os
    endereços restantes.
+10. Sem passar pela tela (via `curl`/cliente HTTP), enviar um `POST /api/customers` com um
+    endereço cujo município/UF não corresponda ao CEP, e outro com município inexistente no
+    IBGE. **Esperado**: `422` com `addresses[i].city` / `addresses[i].state`, nenhum cliente
+    registrado (FR-035, FR-036 — garantia de borda, já que a tela não permite editar esses
+    campos).
+11. Também fora da tela, enviar um `POST` com `street`, `district` ou `complement` acima de
+    100 caracteres, `number` acima de 10, e um telefone com 9 ou 12 dígitos ou DDD `09`.
+    **Esperado**: `422` com as chaves correspondentes (`addresses[i].street`,
+    `addresses[i].district`, `addresses[i].complement`, `addresses[i].number`,
+    `phones[i].number`) — os limites valem na borda da Api, não só na UI (FR-008a, FR-023,
+    Princípio VI).
 
 ## Verificações de conformidade com a Constituição
 
@@ -199,6 +212,13 @@ SELECT column_name, data_type, is_nullable
   FROM information_schema.columns
  WHERE table_name = 'customers' AND column_name IN ('created_at', 'updated_at');
 -- Esperado: created_at timestamptz NOT NULL; updated_at timestamptz NULL.
+
+-- Comprimentos canônicos das colunas de texto de endereço e telefone (FR-008a, FR-023).
+SELECT table_name, column_name, character_maximum_length
+  FROM information_schema.columns
+ WHERE (table_name = 'addresses' AND column_name IN ('street', 'district', 'complement', 'number'))
+    OR (table_name = 'phones' AND column_name = 'number');
+-- Esperado: street/district/complement = 100; addresses.number = 10; phones.number = 11.
 
 -- Documento em coluna única, dimensionada pelo maior documento, e tipo de pessoa restrito
 -- a F/J (FR-003a, FR-004).

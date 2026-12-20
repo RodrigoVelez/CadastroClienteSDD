@@ -76,14 +76,14 @@ autoritativa. Nenhum endereço do corpo é aceito com base em validação anteri
       "hasNoNumber": "bool",
       "complement": "string | null (máx 100)",
       "district": "string (máx 100)",
-      "city": "string (máx 100)",
-      "state": "string (2 letras)",
+      "city": "string (máx 100, devolvido pelo lookup de CEP — não editável na tela)",
+      "state": "string (2 letras, devolvido pelo lookup de CEP — não editável na tela)",
       "isPrimary": "bool"
     }
   ],
   "phones": [
     {
-      "number": "string (obrigatório)",
+      "number": "string (obrigatório, 10 ou 11 dígitos após remover a formatação; DDD entre 11 e 99)",
       "isPrimary": "bool",
       "messagingApps": [
         { "app": "WhatsApp | Telegram | Other", "otherAppName": "string | null" }
@@ -99,12 +99,25 @@ com `Location: /api/customers/{id}`.
 **422 Unprocessable Entity** (`ProblemDetails`, `errors` por campo, formato
 `extensions` compatível com validação ASP.NET Core): um ou mais campos inválidos.
 Campos possíveis em `errors`: `personType`, `name`, `document`, `email`,
-`birthOrFoundationDate`, `addresses[i].zipCode`, `addresses[i].number`,
+`birthOrFoundationDate`, `addresses[i].zipCode`, `addresses[i].street`,
+`addresses[i].number`, `addresses[i].complement`, `addresses[i].district`,
 `addresses[i].city`, `addresses[i].state`, `addresses` (sem principal definido),
 `phones[i].number`, `phones[i].messagingApps[j].otherAppName`, `phones` (sem principal
 definido, ou duplicidade de número).
-Cobre: FR-002, FR-003, FR-003a, FR-003b, FR-005, FR-006, FR-007, FR-013 a FR-015, FR-020,
-FR-023, FR-024, FR-026, FR-029, FR-033.
+Cobre: FR-002, FR-003, FR-003a, FR-003b, FR-005, FR-006, FR-007, FR-008a, FR-013 a FR-015,
+FR-020, FR-023, FR-024, FR-026, FR-029, FR-033.
+
+**Limites de tamanho dos campos de endereço**: as chaves `addresses[i].street`,
+`addresses[i].district` e `addresses[i].complement` aparecem quando o valor recebido excede
+**100 caracteres**, e `addresses[i].number` quando excede **10** (FR-008a). O limite é
+validado na borda da Api, e não apenas pela UI e pela constraint de banco (Princípio VI):
+a Api não confia na limitação de digitação da tela. `addresses[i].street` e
+`addresses[i].district` cobrem também o valor ausente/vazio, pois são obrigatórios
+(ver [data-model.md](./../data-model.md)).
+
+**Limite de tamanho do telefone**: `phones[i].number` aparece quando a forma normalizada
+(apenas dígitos) não tem 10 ou 11 dígitos — o mesmo limite de 11 que dimensiona a coluna
+`phones.number` — ou quando o DDD está fora da faixa de 11 a 99 (FR-023).
 
 A chave `document` cobre todos os motivos de recusa do documento: ausente, com quantidade
 de caracteres incompatível com o tipo, com letras quando `personType` é `NaturalPerson`
@@ -118,7 +131,10 @@ do enum — a tela nunca envia vazio (FR-001a).
 **422 Unprocessable Entity** (adicional, mesmo formato): falha na **revalidação** de algum
 endereço recebido (FR-040c) — CEP não encontrado na fonte oficial (FR-034); combinação de
 município/UF inexistente no IBGE (FR-035); município/UF divergente do retorno do ViaCEP
-para o CEP informado (FR-036). A chave em `errors` é sempre indexada
+para o CEP informado (FR-036). Como município e UF **não são editáveis na tela** (FR-037a),
+a divergência de FR-036 não pode ser produzida pelo preenchimento normal: a verificação
+existe como garantia de borda contra corpo adulterado ou dados envelhecidos entre a
+inclusão e o salvamento. A chave em `errors` é sempre indexada
 (`addresses[i].zipCode`, `addresses[i].city`, `addresses[i].state`), identificando qual
 endereço falhou; nenhum cliente é registrado, mesmo que os demais endereços estejam
 válidos. Esta resposta ocorre inclusive para endereços aprovados na inclusão cujo estado
@@ -243,10 +259,16 @@ fonte oficial (FR-034). Endereço não incluído.
 dentro de 5s, ou o código IBGE do município não pôde ser obtido (FR-038). Endereço não
 incluído; a tela orienta nova tentativa.
 
-**Query params opcionais** `city` e `state`: quando a tela já tem município/UF preenchidos
-(o usuário os editou após o preenchimento automático), envia-os junto para que o
-**servidor** — e não a Web — apure a combinação inexistente no IBGE (FR-035) e a
-divergência em relação ao CEP (FR-036), devolvendo `422` com as chaves `city` / `state` em
-`errors`. Nenhuma dessas regras é reimplementada na Web (Princípio II): ela apenas
-repassa os valores e reflete o resultado. As mesmas regras são reaplicadas na revalidação
-do `POST`, que é a fonte da verdade.
+**Sem query params**: o CEP da rota é a única entrada. Município e UF **não** são enviados
+pela tela porque não são editáveis pelo usuário (FR-037a): o lookup os devolve a partir do
+CEP e a tela apenas os exibe em modo somente leitura, para conferência (FR-037). Para
+alterá-los, informa-se outro CEP.
+
+Por consequência, a combinação município/UF inexistente no IBGE (FR-035) é apurada **pelo
+servidor sobre o par devolvido pelo ViaCEP**, não sobre um par informado: quando ela não
+existe na fonte do IBGE, o código IBGE não pode ser resolvido e a resposta é `503`
+(tratamento de indisponibilidade previsto no FR-038), não `422` — o `422` deste endpoint
+fica restrito ao formato de CEP inválido (FR-039). Não há chaves `city` / `state` em
+`errors` neste endpoint. A divergência de FR-036 é verificável apenas na revalidação do
+`POST`, que é a fonte da verdade. Nenhuma dessas regras é reimplementada na Web
+(Princípio II): ela apenas reflete o resultado.

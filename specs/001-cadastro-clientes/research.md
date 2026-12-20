@@ -81,13 +81,16 @@ direta como espelho da base dos Correios e é suficiente para o objetivo da spec
 
 ## 3. Validação de município/UF (IBGE)
 
-**Decisão**: validar a combinação de município e UF retornada/informada usando a API de
-localidades do IBGE, endpoint
+**Decisão**: validar a combinação de município e UF usando a API de localidades do IBGE,
+endpoint
 `GET https://servicodados.ibge.gov.br/api/v1/localidades/estados/{UF}/municipios`,
 verificando se existe um município cujo nome corresponde (normalizado, sem acento e sem
-diferenciar caixa) ao nome informado para aquela UF (FR-035). A divergência entre o
-município/UF informado e o retornado para o CEP pelo ViaCEP (FR-036) é verificada
-comparando os valores normalizados de município e UF de ambas as fontes.
+diferenciar caixa) ao nome da UF em questão (FR-035). O par validado tem origem distinta em
+cada momento: no **lookup de CEP** é sempre o par devolvido pelo ViaCEP, pois a tela não
+envia município/UF — eles não são editáveis pelo usuário (FR-037a); na **revalidação do
+`POST`** é o par recebido no corpo, que a Api não presume correto. A divergência entre o
+par recebido no corpo e o retornado para o CEP pelo ViaCEP (FR-036) é verificada comparando
+os valores normalizados de ambas as fontes, e só se aplica a esse segundo momento.
 
 **Racional**: a spec exige "fonte oficial de municípios do IBGE"; o endpoint por UF
 evita ter que buscar entre ~5.570 municípios do Brasil inteiro e permite validar
@@ -149,7 +152,7 @@ tratamentos distintos, para não confundir dado inválido com fonte indisponíve
 
 | Situação | Tratamento | Requisito |
 |---|---|---|
-| A UF existe e o município **não consta** na lista devolvida pelo IBGE | dado inválido → recusa com sinalização de município/UF (422) | FR-035 |
+| A UF existe e o município **não consta** na lista devolvida pelo IBGE | no lookup de CEP: o código IBGE não pode ser resolvido para um par que veio do próprio ViaCEP → tratamento de indisponibilidade (503), sem chave `city`/`state`, já que o usuário não editou nada. Na revalidação do `POST`: dado inválido no corpo → `422` com `addresses[i].city` / `addresses[i].state` | FR-035, FR-038 |
 | A consulta ao IBGE falhou (timeout de 5s, erro de rede, HTTP 5xx, UF desconhecida pelo endpoint) ou o município foi encontrado **sem** `id` utilizável | indisponibilidade da fonte oficial → recusa pedindo nova tentativa (503) | FR-032, FR-038 |
 
 Em ambos os casos nenhum dado do cliente é gravado. A segunda linha é o caso esclarecido
