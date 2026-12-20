@@ -18,6 +18,10 @@
 - Q: Existe um número máximo de endereços e de telefones que um cliente pode cadastrar? → A: não, sem limite máximo nesta especificação
 - Q: Qual deve ser o tempo máximo de espera (timeout) para considerar a fonte oficial de CEP/IBGE indisponível? → A: 5 segundos
 
+### Session 2026-12-19
+
+- Q: A spec deve nomear o fornecedor da consulta de CEP? → A: não; usar "serviço oficial de consulta de CEP" (sem fornecedor); a escolha do serviço é decisão técnica do plano
+
 ### Session 2026-12-17
 
 - Q: Em que fuso horário e formato as datas de criação e de última alteração devem ser exibidas na modal de auditoria? → A: armazenadas em UTC e exibidas convertidas para o horário de Brasília (America/Sao_Paulo), no formato `dd/MM/yyyy HH:mm:ss`
@@ -26,6 +30,10 @@
 - Q: Como o usuário deve conseguir fechar a janela modal de auditoria? → A: por botão de fechar e pela tecla Esc; clique fora da modal não fecha
 - Q: Qual deve ser a fonte autoritativa do código IBGE gravado no endereço? → A: sempre a fonte oficial do IBGE, resolvido a partir do município/UF confirmados pelo CEP; código devolvido pelo serviço de CEP é ignorado
 - Q: Em que momento cada endereço deve ser validado contra as fontes oficiais? → A: na inclusão do endereço na tela, antes de salvar o cliente — endereço reprovado não entra na lista e o usuário vê o motivo, sem afetar os demais endereços nem o restante do cadastro; ao salvar são enviados apenas os endereços já validados; a API revalida todos no salvamento como fonte da verdade e, se algum falhar, recusa o salvamento indicando qual endereço falhou
+
+### Session 2026-12-19
+
+- Q: Na consulta de um cliente com vários endereços (ou telefones), a marcação de "principal" aparece em todos os itens da lista ou apenas no item marcado? → A: todos os itens aparecem na consulta, mas a marcação de principal é exibida exclusivamente no item marcado como principal; os demais aparecem sem essa marcação
 
 ## Cenários de Usuário e Testes *(obrigatório)*
 
@@ -105,7 +113,8 @@ os seus dados.
    pontuação.
 4. **Dado** um cliente apresentado na listagem, **Quando** o usuário abre esse cliente,
    **Então** o sistema apresenta seus dados completos, incluindo todos os endereços e
-   telefones, com o endereço principal e o telefone principal identificados.
+   telefones, exibindo a marcação de principal apenas no endereço principal e no telefone
+   principal, e os demais itens sem essa marcação.
 5. **Dado** um critério de busca que não corresponde a nenhum cliente, **Quando** o
    usuário realiza a busca, **Então** o sistema apresenta uma listagem vazia com a
    indicação de que nenhum cliente foi encontrado, sem erro.
@@ -135,8 +144,10 @@ consulta já entregam valor sem ela — um cliente pode ser registrado e localiz
 esta história existir.
 
 **Teste Independente**: pode ser testada cadastrando um cliente com dois ou mais
-telefones, um marcado como principal e com aplicativos de mensagem distintos, e
-verificando na consulta que todos os telefones aparecem com suas marcações.
+telefones, um marcado como contato principal e com aplicativos de mensagem distintos, e
+verificando na consulta que todos os telefones informados aparecem, que apenas o telefone
+marcado como contato principal exibe essa marcação e que os aplicativos de mensagem de cada
+telefone são exibidos.
 
 **Cenários de Aceite**:
 
@@ -180,12 +191,14 @@ entregam valor sem ela.
 **Teste Independente**: pode ser testada cadastrando um cliente com dois endereços, um
 marcado como principal, verificando que um CEP válido confirma o endereço e o inclui na
 lista, que um CEP inexistente é recusado na inclusão sem afetar o que já foi preenchido, e
-que na consulta ambos os endereços aparecem com a marcação de principal.
+que na consulta os dois endereços aparecem, exibindo a marcação de principal apenas no
+endereço que foi marcado como principal.
 
 **Cenários de Aceite**:
 
 1. **Dado** um cadastro em preenchimento, **Quando** o usuário informa um CEP existente na
-   fonte oficial dos Correios e aciona a inclusão do endereço, **Então** o sistema
+   base do serviço oficial de consulta de CEP e aciona a inclusão do endereço, **Então** o
+   sistema
    apresenta o logradouro, o bairro, o município e a UF correspondentes àquele CEP para
    conferência do usuário, obtém o código IBGE daquele município para registro junto ao
    endereço e inclui o endereço na lista já validado.
@@ -378,7 +391,7 @@ que na consulta ambos os endereços aparecem com a marcação de principal.
 - **FR-033**: O sistema DEVE permitir indicar que um endereço não possui número, caso em
   que o número deixa de ser exigido.
 - **FR-034**: O sistema DEVE recusar a inclusão do endereço na lista quando o CEP informado
-  não existir na fonte oficial dos Correios.
+  não existir na base do serviço oficial de consulta de CEP.
 - **FR-035**: O sistema DEVE recusar a inclusão do endereço na lista quando a combinação de
   município e UF informada não existir na fonte oficial de municípios do IBGE.
 - **FR-036**: O sistema DEVE recusar a inclusão do endereço na lista quando o município ou a
@@ -425,7 +438,10 @@ que na consulta ambos os endereços aparecem com a marcação de principal.
 - **FR-045**: Usuários DEVEM conseguir abrir um cliente da listagem e visualizar todos os
   seus dados, incluindo a lista completa de endereços e de telefones.
 - **FR-046**: O sistema DEVE identificar visualmente, na visualização do cliente, qual é o
-  endereço principal e qual é o telefone principal.
+  endereço principal e qual é o telefone principal. A marcação de principal DEVE ser exibida
+  exclusivamente no item marcado como principal de cada lista: todos os endereços e todos os
+  telefones do cliente aparecem na visualização, mas os itens não principais aparecem sem
+  essa marcação.
 - **FR-047**: O sistema DEVE apresentar uma indicação própria de "nenhum resultado" quando
   a listagem ou a busca não retornar clientes, em vez de uma tela vazia sem explicação.
 - **FR-048**: Usuários DEVEM conseguir abrir, a partir da visualização de um cliente, uma
@@ -513,7 +529,8 @@ que na consulta ambos os endereços aparecem com a marcação de principal.
   Federal para confirmar a existência do CPF nem sua situação cadastral.
 - **Validação do e-mail** é de formato. Não há envio de mensagem de confirmação nem
   verificação de que a caixa postal existe.
-- **Fontes oficiais**: a consulta de CEP (Correios) e de municípios/UF (IBGE) é tratada
+- **Fontes oficiais**: a consulta de CEP (serviço oficial de consulta de CEP) e de
+  municípios/UF (IBGE) é tratada
   como dependência externa obrigatória. Como a descrição afirma que "o endereço deve ser
   válido conforme fontes oficiais", assume-se que um endereço **não confirmado nunca é
   gravado** — se a fonte estiver indisponível, a operação é recusada com a orientação de
