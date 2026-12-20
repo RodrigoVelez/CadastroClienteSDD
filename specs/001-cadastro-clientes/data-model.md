@@ -1,6 +1,6 @@
 # Modelo de Dados: Cadastro de Clientes
 
-**Feature**: `001-cadastro-clientes` | **Data**: 2026-12-17 | **Constituição**: v2.0.0
+**Feature**: `001-cadastro-clientes` | **Data**: 2026-12-20 | **Constituição**: v2.0.0
 
 As entidades abaixo residem no projeto Domain. Persistência (EF Core, índices,
 constraints) é implementada em Infrastructure, mapeando estas mesmas entidades.
@@ -17,8 +17,19 @@ identificador correspondente no código.
 | Endereço | `Address` | `addresses` |
 | Telefone | `Phone` | `phones` |
 | Aplicativo de mensagem (do telefone) | `PhoneMessagingApp` | `phone_messaging_apps` |
-| CPF (value object) | `Cpf` | coluna `cpf` em `customers` |
+| Tipo de pessoa (física/jurídica) | `PersonType` (enum: `NaturalPerson`, `LegalPerson`) | coluna `person_type` em `customers` |
+| Documento (CPF ou CNPJ) — value object | `Document` | coluna `document` em `customers` |
 | E-mail (value object) | `Email` | coluna `email` em `customers` |
+
+Os literais `F` e `J` gravados em `person_type` são **valores de dado** fixados pela spec,
+não identificadores de código: o enum, a propriedade e a coluna permanecem em inglês, e a
+conversão enum ↔ `'F'`/`'J'` é feita por um `ValueConverter` do EF Core
+(ver [research.md](./research.md) seção 5). `NaturalPerson` ↔ `'F'` (pessoa física),
+`LegalPerson` ↔ `'J'` (pessoa jurídica).
+
+Não existem value objects nem colunas `Cpf`/`cpf` e `Cnpj`/`cnpj`: CPF e CNPJ ocupam a
+**mesma** coluna `document`, e é `person_type` que determina qual regra de validação se
+aplica.
 
 ## Agregado e auditoria
 
@@ -35,16 +46,18 @@ filhas, sem ciclo de vida independente. Conforme o Princípio VII (v2.0.0) e FR-
 
 ## Cliente (`Customer`)
 
-Representa uma pessoa física cadastrada. Nos fluxos desta feature não é alterado nem
-removido após a criação (Premissas da spec).
+Representa uma pessoa física ou jurídica cadastrada. Nos fluxos desta feature não é
+alterado nem removido após a criação (Premissas da spec), e o tipo de pessoa, uma vez
+definido no cadastro, não muda.
 
 | Campo | Tipo | Obrigatório | Regras |
 |---|---|---|---|
 | `Id` | Guid | sim (gerado pelo sistema) | único, imutável (FR-009) |
-| `FullName` | string(200) | sim | não pode ser vazio/apenas espaços (FR-007); digitação limitada a 200 caracteres pela UI (FR-008) |
-| `Cpf` | string (11 dígitos, normalizado) | sim | estruturalmente válido — dígitos verificadores (FR-003); único na base, comparado pelos dígitos (FR-004) |
+| `PersonType` | enum `PersonType` (`NaturalPerson`, `LegalPerson`) | sim | persistido como `char(1)` `'F'`/`'J'`; `NaturalPerson` é o padrão da tela, então nunca chega vazio (FR-001a); determina a regra de validação de `Document` (FR-003) |
+| `Name` | string(200) | sim | nome completo (pessoa física) ou razão social (pessoa jurídica) — campo único, apenas rotulado conforme o tipo (FR-001b); não pode ser vazio/apenas espaços (FR-007); digitação limitada a 200 caracteres pela UI (FR-008) |
+| `Document` | string(14), normalizado | sim | CPF (11 caracteres, só dígitos) ou CNPJ (14 caracteres, alfanumérico) conforme `PersonType`; estruturalmente válido, com dígitos verificadores conferidos (FR-003, FR-003a, FR-003b); único na base, nos dois tipos (FR-004) |
 | `Email` | string(254) | sim | formato de e-mail válido (FR-005) |
-| `BirthDate` | date | não | quando informada, não pode ser posterior à data atual (FR-006) |
+| `BirthOrFoundationDate` | date | não | data de nascimento (física) ou de fundação (jurídica) — campo único, apenas rotulado conforme o tipo (FR-001b); quando informada, não pode ser posterior à data atual (FR-006) |
 | `CreatedAt` | datetime (UTC) | sim (gerado pelo sistema) | data/hora do cadastro; nunca mais alterada (FR-010, Princípio VII) |
 | `UpdatedAt` | datetime (UTC), anulável | não | nulo na criação; atualizado a cada alteração do agregado, inclusive alterações em endereços/telefones (FR-010, FR-010a, Princípio VII) |
 
@@ -53,9 +66,28 @@ Relacionamentos: 1 Cliente → 0..N `Address`; 1 Cliente → 0..N `Phone`.
 Invariantes de domínio:
 - Se `Addresses.Count > 0`, exatamente um `Address` tem `IsPrimary = true` (FR-029/030/031).
 - Se `Phones.Count > 0`, exatamente um `Phone` tem `IsPrimary = true` (FR-020/021/022).
-- `Cpf` é armazenado apenas com dígitos (sem máscara), para permitir unicidade
-  independente de formatação (FR-004, caso de borda de formatações diferentes).
+- `Document` é armazenado em forma normalizada — sem pontuação e com letras em maiúsculas
+  —, para permitir unicidade e busca independentes de formatação e de caixa (FR-004a,
+  casos de borda de formatações e caixas diferentes).
+- `Document` é consistente com `PersonType`: 11 caracteres, só dígitos, para
+  `NaturalPerson`; 14 caracteres, 12 primeiros alfanuméricos e 2 últimos numéricos, para
+  `LegalPerson`.
 - `UpdatedAt` é nulo ou posterior/igual a `CreatedAt` — nunca anterior.
+
+### Value object `Document`
+
+Criado por `Document.Create(string raw, PersonType personType)`, que normaliza a entrada e
+aplica a regra correspondente ao tipo de pessoa. Os pesos, o tratamento alfanumérico (valor
+do caractere = código ASCII − 48) e a recusa de caracteres repetidos estão detalhados em
+[research.md](./research.md) seção 5.1. O value object é a única fonte da regra: nem a Api
+nem a Web decidem qual documento corresponde a qual tipo.
+
+### Enum `PersonType`
+
+| Membro | Valor persistido | Conceito da spec |
+|---|---|---|
+| `NaturalPerson` | `'F'` | pessoa física |
+| `LegalPerson` | `'J'` | pessoa jurídica |
 
 ## Endereço (`Address`)
 
@@ -110,10 +142,17 @@ Sem campos de auditoria próprios (Princípio VII, FR-010a).
 
 ## Índices e constraints (Infrastructure)
 
-- `customers.cpf`: índice único — única garantia atômica de unicidade sob concorrência
-  (SC-006, ver [research.md](./research.md) seção 6).
-- `customers`: índice funcional sobre `lower(unaccent(full_name))` para busca por trecho
-  ignorando acentuação/caixa (FR-042) — ver [research.md](./research.md) seção 1.1.
+- `customers.document`: `varchar(14) NOT NULL` com índice **único** — dimensionado pelo
+  maior dos dois documentos (CNPJ, 14 caracteres) e alfanumérico por causa do CNPJ
+  alfanumérico (FR-003a). O índice único é a única garantia atômica de unicidade sob
+  concorrência, válida para os dois tipos de pessoa no mesmo espaço de unicidade (SC-006,
+  ver [research.md](./research.md) seções 5 e 6).
+- `customers.person_type`: `char(1) NOT NULL` com `CHECK (person_type IN ('F','J'))` —
+  impede que um terceiro valor surja por falha de mapeamento.
+- `customers`: índice GIN de trigrama sobre `lower(unaccent(name))` e índice GIN de
+  trigrama sobre `document`, para a busca por **correspondência parcial** em nome e em
+  documento (FR-042, FR-042a, FR-043) — ver [research.md](./research.md) seções 1.1 e 1.2.
+  A migration habilita as extensões `unaccent` e `pg_trgm`.
 - `addresses.customer_id`, `phones.customer_id`, `phone_messaging_apps.phone_id`: índices
   de chave estrangeira padrão.
 - `phones`: índice único composto em (`customer_id`, `number`) para impedir duplicidade de

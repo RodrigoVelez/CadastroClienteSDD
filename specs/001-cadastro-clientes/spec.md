@@ -13,7 +13,7 @@
 ### Session 2026-12-16
 
 - Q: Quando um cliente tiver muitos endereços e telefones, quantos itens a tela de consulta deve exibir por página, por padrão? → A: 20 por página
-- Q: A busca na tela de consulta deve ser feita em um único campo que detecta automaticamente nome ou CPF, ou em dois campos separados? → A: campo único que detecta automaticamente nome ou CPF
+- Q: A busca na tela de consulta deve ser feita em um único campo que detecta automaticamente nome ou CPF, ou em dois campos separados? → A: campo único que detecta automaticamente nome ou CPF *(superada na sessão 2026-12-20: o campo único passa a buscar por correspondência parcial em nome ou documento, sem detecção de tipo)*
 - Q: Além do nome completo (200 caracteres), os demais campos de texto livre devem ter tamanho máximo definido? → A: sim, usar limites usuais (e-mail 254, logradouro/bairro/complemento 100, número 10 caracteres)
 - Q: Existe um número máximo de endereços e de telefones que um cliente pode cadastrar? → A: não, sem limite máximo nesta especificação
 - Q: Qual deve ser o tempo máximo de espera (timeout) para considerar a fonte oficial de CEP/IBGE indisponível? → A: 5 segundos
@@ -35,59 +35,98 @@
 
 - Q: Na consulta de um cliente com vários endereços (ou telefones), a marcação de "principal" aparece em todos os itens da lista ou apenas no item marcado? → A: todos os itens aparecem na consulta, mas a marcação de principal é exibida exclusivamente no item marcado como principal; os demais aparecem sem essa marcação
 
+### Session 2026-12-20
+
+- Q: Para um cliente pessoa jurídica, o campo de nome deve continuar sendo um único campo (razão social) ou passar a ter razão social e nome fantasia? → A: um único campo de nome, com rótulo variável por tipo ("Nome completo" para pessoa física, "Razão social" para pessoa jurídica); nome fantasia não faz parte desta feature
+- Q: Para um cliente pessoa jurídica, o que acontece com o campo "data de nascimento"? → A: é o mesmo campo, apenas com rótulo variável por tipo ("Data de nascimento" / "Data de fundação"); continua opcional e com a mesma regra de não aceitar data futura
+- Q: No campo único de busca, como o sistema decide se o texto digitado é documento ou trecho de nome, agora que o CNPJ pode conter letras? → A: não há detecção de tipo; a busca é por correspondência parcial no nome OU no documento, apresentando a união dos resultados (digitar "AB" traz todos os clientes cujo nome contém "AB" e todos cujo documento contém "AB")
+- Q: Como o documento deve ser armazenado e comparado para garantir que não se repita na base, agora que o CNPJ pode ter letras? → A: normalizado para maiúsculas e sem pontuação ao gravar; unicidade e busca ignoram pontuação e diferenças de maiúsculas/minúsculas
+- Q: Ao abrir a tela de cadastro, o tipo de pessoa já vem com uma opção marcada? → A: sim, "Pessoa física" vem pré-selecionado; o usuário troca para jurídica se quiser, e o tipo nunca fica em branco
+
 ## Cenários de Usuário e Testes *(obrigatório)*
 
 ### História de Usuário 1 - Cadastrar um cliente pela tela web (Prioridade: P1)
 
-Como usuário, quero preencher na tela web o nome completo, o CPF, o e-mail e a data de
-nascimento de um cliente e salvá-lo, recebendo na própria tela a indicação clara de
+Como usuário, quero escolher na tela web se o cliente é pessoa física ou jurídica e
+preencher o nome, o documento (CPF ou CNPJ), o e-mail e a data de nascimento/fundação e
+salvá-lo, recebendo na própria tela a indicação clara de
 qualquer campo que esteja faltando ou inválido, para registrar o cliente sem precisar
 adivinhar o que o sistema espera.
 
 **Por que esta prioridade**: é a razão de existir da feature. Sem o cadastro não há base
 de clientes e nenhuma outra história tem sentido. Entregue sozinha já gera valor: a
 empresa deixa de depender de planilhas e anotações avulsas e passa a ter um cadastro com
-CPF único e validado.
+documento único e validado.
 
 **Teste Independente**: pode ser testada integralmente abrindo a tela de cadastro,
-preenchendo os dados de um cliente novo, salvando e confirmando que o cliente foi
+preenchendo os dados de um cliente novo — uma vez como pessoa física e uma vez como pessoa
+jurídica —, salvando e confirmando que o cliente foi
 registrado; e, separadamente, tentando salvar com campos vazios ou inválidos e conferindo
 a sinalização visual e as mensagens na própria tela.
 
 **Cenários de Aceite**:
 
-1. **Dado** que não existe cliente cadastrado com o CPF informado, **Quando** o usuário
-   preenche nome completo, CPF, e-mail e data de nascimento válidos e aciona salvar,
+1. **Dado** que não existe cliente cadastrado com o documento informado, **Quando** o
+   usuário mantém o tipo "pessoa física" e preenche nome completo, CPF, e-mail e data de
+   nascimento válidos e aciona salvar,
    **Então** o cliente é registrado e o usuário recebe a confirmação de que o cadastro
    foi concluído.
-2. **Dado** um formulário de cadastro com nome, CPF e e-mail vazios, **Quando** o usuário
-   aciona salvar, **Então** nenhum cliente é registrado e os três campos ficam com a
-   borda avermelhada, cada um exibindo a mensagem de que o preenchimento é obrigatório.
-3. **Dado** um formulário com CPF estruturalmente inválido, **Quando** o usuário aciona
-   salvar, **Então** nenhum cliente é registrado e o campo CPF fica com a borda
-   avermelhada exibindo a mensagem de que o CPF é inválido.
-4. **Dado** que já existe um cliente cadastrado com o CPF informado, **Quando** o usuário
-   aciona salvar, **Então** nenhum cliente novo é registrado, o campo CPF fica com a borda
-   avermelhada exibindo a mensagem de que já existe cliente com aquele CPF, e os demais
-   dados preenchidos permanecem no formulário.
-5. **Dado** um formulário com e-mail em formato inválido, **Quando** o usuário aciona
-   salvar, **Então** nenhum cliente é registrado e o campo e-mail fica com a borda
-   avermelhada exibindo a mensagem de que o formato é inválido.
-6. **Dado** um formulário com vários campos obrigatórios inválidos ao mesmo tempo,
-   **Quando** o usuário aciona salvar, **Então** todos os campos com problema são
-   sinalizados simultaneamente, e não apenas o primeiro.
-7. **Dado** um campo que foi sinalizado em vermelho, **Quando** o usuário corrige o valor
-   e aciona salvar novamente, **Então** a sinalização e a mensagem daquele campo
-   desaparecem.
-8. **Dado** um formulário preenchido sem data de nascimento, **Quando** o usuário aciona
-   salvar, **Então** o cliente é registrado normalmente, pois a data de nascimento não é
-   obrigatória.
+2. **Dado** que não existe cliente cadastrado com o documento informado, **Quando** o
+   usuário escolhe o tipo "pessoa jurídica" e preenche razão social, CNPJ, e-mail e data
+   de fundação válidos e aciona salvar, **Então** o cliente é registrado como pessoa
+   jurídica e o usuário recebe a confirmação de que o cadastro foi concluído.
+3. **Dado** a tela de cadastro recém-aberta, **Quando** o usuário a observa antes de
+   preencher qualquer campo, **Então** o tipo "pessoa física" já está marcado e os rótulos
+   exibidos são "Nome completo", "CPF" e "Data de nascimento".
+4. **Dado** a tela de cadastro com o tipo "pessoa física" marcado, **Quando** o usuário
+   troca o tipo para "pessoa jurídica", **Então** os rótulos passam a ser "Razão social",
+   "CNPJ" e "Data de fundação", e o documento passa a ser validado como CNPJ.
+5. **Dado** um formulário de cadastro com nome, documento e e-mail vazios, **Quando** o
+   usuário aciona salvar, **Então** nenhum cliente é registrado e os três campos ficam com
+   a borda avermelhada, cada um exibindo a mensagem de que o preenchimento é obrigatório.
+6. **Dado** um formulário de pessoa física com CPF estruturalmente inválido, **Quando** o
+   usuário aciona salvar, **Então** nenhum cliente é registrado e o campo do documento fica
+   com a borda avermelhada exibindo a mensagem de que o CPF é inválido.
+7. **Dado** um formulário de pessoa jurídica com CNPJ numérico cujos dígitos
+   verificadores não conferem, **Quando** o usuário aciona salvar, **Então** nenhum cliente
+   é registrado e o campo do documento fica com a borda avermelhada exibindo a mensagem de
+   que o CNPJ é inválido.
+8. **Dado** um formulário de pessoa jurídica com um CNPJ no formato alfanumérico válido
+   (14 caracteres, com letras nas 12 primeiras posições e dígitos verificadores corretos),
+   **Quando** o usuário aciona salvar, **Então** o cliente é registrado normalmente, pois o
+   formato alfanumérico é aceito.
+9. **Dado** um formulário de pessoa jurídica com um CNPJ alfanumérico cujos dígitos
+   verificadores não conferem, **Quando** o usuário aciona salvar, **Então** nenhum cliente
+   é registrado e o campo do documento é sinalizado em vermelho com a mensagem de que o
+   CNPJ é inválido.
+10. **Dado** que já existe um cliente cadastrado com o documento informado, **Quando** o
+    usuário aciona salvar, **Então** nenhum cliente novo é registrado, o campo do documento
+    fica com a borda avermelhada exibindo a mensagem de que já existe cliente com aquele
+    documento, e os demais dados preenchidos permanecem no formulário.
+11. **Dado** que já existe um cliente pessoa jurídica com determinado CNPJ alfanumérico,
+    **Quando** o usuário informa o mesmo CNPJ com as letras em minúsculas e aciona salvar,
+    **Então** nenhum cliente novo é registrado e o campo do documento é sinalizado em
+    vermelho com a mensagem de duplicidade, pois o documento é comparado em forma
+    normalizada.
+12. **Dado** um formulário com e-mail em formato inválido, **Quando** o usuário aciona
+    salvar, **Então** nenhum cliente é registrado e o campo e-mail fica com a borda
+    avermelhada exibindo a mensagem de que o formato é inválido.
+13. **Dado** um formulário com vários campos obrigatórios inválidos ao mesmo tempo,
+    **Quando** o usuário aciona salvar, **Então** todos os campos com problema são
+    sinalizados simultaneamente, e não apenas o primeiro.
+14. **Dado** um campo que foi sinalizado em vermelho, **Quando** o usuário corrige o valor
+    e aciona salvar novamente, **Então** a sinalização e a mensagem daquele campo
+    desaparecem.
+15. **Dado** um formulário preenchido sem a data de nascimento/fundação, **Quando** o
+    usuário aciona salvar, **Então** o cliente é registrado normalmente, pois essa data não é
+    obrigatória em nenhum dos dois tipos de pessoa.
 
 ---
 
 ### História de Usuário 2 - Consultar e localizar clientes (Prioridade: P2)
 
-Como usuário, quero listar todos os clientes cadastrados, buscá-los por nome ou CPF e
+Como usuário, quero listar todos os clientes cadastrados, buscá-los por trecho do nome ou
+do documento (CPF ou CNPJ) e
 abrir os dados completos de um deles, para ter os dados de contato à mão durante um
 atendimento.
 
@@ -95,41 +134,47 @@ atendimento.
 contato sempre à mão"). Sem ela o cadastro é um depósito de dados que ninguém consegue
 usar. Vem depois do cadastro apenas porque sem registros não há o que consultar.
 
-**Teste Independente**: pode ser testada cadastrando alguns clientes com nomes e CPFs
-distintos e verificando que a listagem os apresenta, que a busca por trecho do nome e por
-CPF retorna exatamente os clientes esperados, e que a abertura de um cliente mostra todos
+**Teste Independente**: pode ser testada cadastrando alguns clientes com nomes e documentos
+distintos (pessoas físicas e jurídicas) e verificando que a listagem os apresenta, que a
+busca por trecho do nome e por trecho do documento
+retorna exatamente os clientes esperados, e que a abertura de um cliente mostra todos
 os seus dados.
 
 **Cenários de Aceite**:
 
 1. **Dado** que existem clientes cadastrados, **Quando** o usuário abre a tela de
    consulta, **Então** o sistema apresenta os clientes de forma paginada, em ordem
-   alfabética por nome completo, informando o total de clientes encontrados.
+   alfabética por nome, informando o total de clientes encontrados.
 2. **Dado** que existem clientes cadastrados, **Quando** o usuário busca por um trecho do
-   nome, **Então** o sistema apresenta apenas os clientes cujo nome completo contém aquele
+   nome, **Então** o sistema apresenta os clientes cujo nome contém aquele
    trecho, ignorando diferenças entre maiúsculas, minúsculas e acentuação.
-3. **Dado** que existe um cliente com determinado CPF, **Quando** o usuário busca por esse
-   CPF, **Então** o sistema apresenta aquele cliente, aceitando o CPF digitado com ou sem
-   pontuação.
-4. **Dado** um cliente apresentado na listagem, **Quando** o usuário abre esse cliente,
-   **Então** o sistema apresenta seus dados completos, incluindo todos os endereços e
+3. **Dado** que existe um cliente com determinado CPF ou CNPJ, **Quando** o usuário busca
+   por esse documento inteiro ou por um trecho dele, **Então** o sistema apresenta aquele
+   cliente, aceitando o valor digitado com ou sem pontuação e em qualquer caixa.
+4. **Dado** um cliente cujo nome contém "AB" e outro cliente cujo CNPJ alfanumérico contém
+   "AB", **Quando** o usuário busca por "AB", **Então** o sistema apresenta os dois
+   clientes, pois a busca considera o nome e o documento ao mesmo tempo e apresenta a união
+   dos resultados.
+5. **Dado** um cliente apresentado na listagem, **Quando** o usuário abre esse cliente,
+   **Então** o sistema apresenta seus dados completos, incluindo o tipo de pessoa, o
+   documento e todos os endereços e
    telefones, exibindo a marcação de principal apenas no endereço principal e no telefone
    principal, e os demais itens sem essa marcação.
-5. **Dado** um critério de busca que não corresponde a nenhum cliente, **Quando** o
+6. **Dado** um critério de busca que não corresponde a nenhum cliente, **Quando** o
    usuário realiza a busca, **Então** o sistema apresenta uma listagem vazia com a
    indicação de que nenhum cliente foi encontrado, sem erro.
-6. **Dado** que nenhum cliente foi cadastrado ainda, **Quando** o usuário abre a tela de
+7. **Dado** que nenhum cliente foi cadastrado ainda, **Quando** o usuário abre a tela de
    consulta, **Então** o sistema apresenta uma listagem vazia com a indicação de que não
    há clientes cadastrados, sem erro.
-7. **Dado** um cliente aberto na tela de consulta, **Quando** o usuário aciona a opção de
+8. **Dado** um cliente aberto na tela de consulta, **Quando** o usuário aciona a opção de
    ver os dados de auditoria, **Então** o sistema abre uma janela modal exibindo a data de
    criação e a data da última alteração do cliente.
-8. **Dado** um cliente que ainda não sofreu nenhuma alteração, **Quando** o usuário abre a
+9. **Dado** um cliente que ainda não sofreu nenhuma alteração, **Quando** o usuário abre a
    janela modal de auditoria, **Então** o sistema exibe "—" no lugar da data da última
    alteração.
-9. **Dado** a janela modal de auditoria aberta, **Quando** o usuário aciona o botão de
-   fechar ou pressiona a tecla Esc, **Então** a modal é fechada e o foco retorna ao
-   elemento que a abriu.
+10. **Dado** a janela modal de auditoria aberta, **Quando** o usuário aciona o botão de
+    fechar ou pressiona a tecla Esc, **Então** a modal é fechada e o foco retorna ao
+    elemento que a abriu.
 
 ---
 
@@ -246,20 +291,37 @@ endereço que foi marcado como principal.
 
 ### Casos de Borda
 
-- O que acontece quando o mesmo CPF é informado com formatações diferentes (`123.456.789-09`
-  e `12345678909`)? É tratado como o mesmo CPF, e o segundo cadastro é recusado por
-  duplicidade.
-- O que acontece quando dois cadastros com o mesmo CPF são salvos ao mesmo tempo? Apenas
-  um cliente é registrado; o outro é recusado por duplicidade, com o CPF sinalizado em
-  vermelho.
+- O que acontece quando o mesmo documento é informado com formatações diferentes
+  (`123.456.789-09` e `12345678909`)? É tratado como o mesmo documento, e o segundo cadastro
+  é recusado por duplicidade.
+- O que acontece quando o mesmo CNPJ alfanumérico é informado em caixas diferentes
+  (`ab1234560001` e `AB1234560001`, com os mesmos dígitos verificadores)? É tratado como o
+  mesmo documento, pois o documento é normalizado para maiúsculas, e o segundo cadastro é
+  recusado por duplicidade.
+- O que acontece quando dois cadastros com o mesmo documento são salvos ao mesmo tempo?
+  Apenas um cliente é registrado; o outro é recusado por duplicidade, com o documento
+  sinalizado em vermelho.
+- O que acontece quando um cliente pessoa física e um cliente pessoa jurídica têm
+  documentos cujos caracteres coincidem? Não acontece — CPF tem 11 caracteres e CNPJ tem 14,
+  então a coincidência é impossível. A unicidade é verificada sobre o documento
+  normalizado, sem distinção por tipo de pessoa.
+- O que acontece quando o usuário digita letras no documento com o tipo "pessoa física"
+  selecionado? O campo é sinalizado em vermelho com a mensagem de que o CPF é inválido, pois
+  o CPF só admite dígitos.
+- O que acontece quando o usuário informa um CNPJ de 14 caracteres cujos dois últimos
+  caracteres são letras? O campo é sinalizado em vermelho com a mensagem de formato
+  inválido, pois os dígitos verificadores do CNPJ são sempre numéricos.
+- O que acontece quando o usuário preenche o documento e depois troca o tipo de pessoa? O
+  documento informado passa a ser validado conforme o novo tipo e, se não for compatível, o
+  campo é sinalizado em vermelho ao salvar — o valor digitado não é apagado.
 - O que acontece quando o nome completo é informado apenas com espaços em branco? É
   tratado como nome não preenchido e o campo é sinalizado em vermelho.
 - O que acontece quando o nome excede o tamanho máximo permitido? Não acontece nada. O
   cadastro é limitado ao tamanho máximo do campo.
 - O que acontece quando dois clientes diferentes informam o mesmo e-mail ou o mesmo
-  telefone? O cadastro é aceito — apenas o CPF é único na base.
-- O que acontece quando a data de nascimento informada está no futuro? O campo é
-  sinalizado em vermelho com a mensagem de que a data é inválida.
+  telefone? O cadastro é aceito — apenas o documento é único na base.
+- O que acontece quando a data de nascimento (ou de fundação) informada está no futuro? O
+  campo é sinalizado em vermelho com a mensagem de que a data é inválida.
 - O que acontece quando o mesmo número de telefone é informado duas vezes para o mesmo
   cliente? O telefone repetido é sinalizado em vermelho com a mensagem de que já foi
   informado.
@@ -284,6 +346,9 @@ endereço que foi marcado como principal.
   apresenta uma listagem vazia, informando o total de clientes encontrados.
 - O que acontece quando a busca por nome é feita com acentuação diferente da cadastrada
   (`Jose` para "José")? O cliente é encontrado — a busca ignora acentuação.
+- O que acontece quando o usuário busca por um trecho de documento com pontuação
+  (`456.789`)? O sistema compara o trecho com o documento normalizado (sem pontuação),
+  desconsiderando a pontuação digitada.
 - O que acontece quando o usuário aciona salvar duas vezes seguidas rapidamente? Apenas um
   cliente é registrado.
 
@@ -294,20 +359,47 @@ endereço que foi marcado como principal.
 #### Cadastro do cliente
 
 - **FR-001**: O sistema DEVE oferecer uma tela web para o cadastro de um novo cliente com
-  os dados: nome completo, CPF, e-mail e data de nascimento.
-- **FR-002**: O sistema DEVE exigir nome completo, CPF e e-mail como dados obrigatórios, e
-  DEVE tratar a data de nascimento como dado opcional.
-- **FR-003**: O sistema DEVE recusar o cadastro quando o CPF informado não for um CPF
-  estruturalmente válido (quantidade de dígitos e dígitos verificadores).
-- **FR-004**: O sistema DEVE garantir que não existam dois clientes com o mesmo CPF,
-  comparando os CPFs pelos seus dígitos, independentemente da formatação informada.
+  os dados: tipo de pessoa, nome, documento, e-mail e data de nascimento/fundação.
+- **FR-001a**: O sistema DEVE permitir que o usuário escolha na tela o tipo de pessoa do
+  cliente, entre **pessoa física** e **pessoa jurídica**, apresentando "pessoa física"
+  pré-selecionada na abertura da tela. O tipo de pessoa nunca fica em branco e, portanto,
+  nunca é sinalizado como campo obrigatório não preenchido.
+- **FR-001b**: O sistema DEVE adaptar ao tipo de pessoa escolhido os rótulos e a validação
+  dos campos dependentes do tipo, mantendo um único campo de nome, um único campo de
+  documento e um único campo de data:
+  - pessoa física: "Nome completo", "CPF" e "Data de nascimento";
+  - pessoa jurídica: "Razão social", "CNPJ" e "Data de fundação".
+  Nome fantasia NÃO faz parte desta feature.
+- **FR-001c**: Quando o usuário trocar o tipo de pessoa após preencher o documento, o
+  sistema DEVE preservar o valor digitado e passar a validá-lo conforme o novo tipo,
+  sinalizando o campo ao salvar caso o valor não seja compatível.
+- **FR-002**: O sistema DEVE exigir nome, documento e e-mail como dados obrigatórios, e
+  DEVE tratar a data de nascimento/fundação como dado opcional, para os dois tipos de
+  pessoa.
+- **FR-003**: O sistema DEVE recusar o cadastro quando o documento informado não for
+  estruturalmente válido para o tipo de pessoa escolhido: CPF para pessoa física e CNPJ
+  para pessoa jurídica, em ambos os casos conferindo a quantidade de caracteres e os
+  dígitos verificadores.
+- **FR-003a**: O sistema DEVE aceitar o CNPJ tanto no formato numérico tradicional quanto
+  no formato alfanumérico da Receita Federal: 14 caracteres, admitindo letras e dígitos nas
+  12 primeiras posições e exigindo que os 2 dígitos verificadores finais sejam numéricos. Em
+  ambos os formatos, o sistema DEVE validar os dígitos verificadores e recusar o cadastro
+  quando não conferirem.
+- **FR-003b**: O sistema DEVE recusar o cadastro quando o documento de um cliente pessoa
+  física contiver letras, pois o CPF admite apenas dígitos.
+- **FR-004**: O sistema DEVE garantir que não existam dois clientes com o mesmo documento,
+  comparando os documentos pela sua forma normalizada, independentemente da formatação
+  informada e do tipo de pessoa.
+- **FR-004a**: O sistema DEVE armazenar o documento em forma normalizada — sem pontuação e
+  com as letras em maiúsculas — e DEVE tratar a verificação de unicidade e a busca como
+  insensíveis à pontuação e a diferenças entre maiúsculas e minúsculas.
 - **FR-005**: O sistema DEVE recusar o cadastro quando o e-mail não estiver em formato
   válido.
-- **FR-006**: O sistema DEVE recusar o cadastro quando a data de nascimento informada for
-  posterior à data atual.
-- **FR-007**: O sistema DEVE tratar o nome completo informado apenas com espaços em branco
+- **FR-006**: O sistema DEVE recusar o cadastro quando a data de nascimento/fundação
+  informada for posterior à data atual.
+- **FR-007**: O sistema DEVE tratar o nome informado apenas com espaços em branco
   como não preenchido.
-- **FR-008**: O sistema DEVE limitar o nome completo ao tamanho máximo do campo (200
+- **FR-008**: O sistema DEVE limitar o nome ao tamanho máximo do campo (200
   caracteres), impedindo a digitação além desse limite em vez de recusar o cadastro.
 - **FR-008a**: O sistema DEVE limitar os demais campos de texto livre ao tamanho máximo
   do campo, impedindo a digitação além desse limite: e-mail (254 caracteres);
@@ -424,19 +516,23 @@ endereço que foi marcado como principal.
 #### Consulta
 
 - **FR-041**: Usuários DEVEM conseguir listar, de forma paginada, todos os clientes
-  cadastrados, ordenados alfabeticamente por nome completo, com 20 clientes por página
+  cadastrados, ordenados alfabeticamente por nome, com 20 clientes por página
   como tamanho padrão de página.
-- **FR-042**: O sistema DEVE oferecer um único campo de busca que detecta
-  automaticamente se o texto digitado é um CPF ou um trecho de nome, buscando clientes
-  por trecho do nome completo, desconsiderando diferenças de maiúsculas, minúsculas e
-  acentuação.
-- **FR-043**: O sistema DEVE, no mesmo campo de busca, reconhecer quando o texto
-  digitado corresponde a um CPF e buscar o cliente por CPF, aceitando o valor digitado
-  com ou sem pontuação.
+- **FR-042**: O sistema DEVE oferecer um único campo de busca que aplica o texto digitado
+  simultaneamente ao nome e ao documento do cliente, apresentando a união dos resultados:
+  são apresentados todos os clientes cujo nome contém o texto digitado e todos os clientes
+  cujo documento contém o texto digitado. O sistema NÃO DEVE tentar deduzir se o texto
+  digitado é um nome ou um documento.
+- **FR-042a**: O sistema DEVE tratar a busca por nome como correspondência parcial,
+  desconsiderando diferenças de maiúsculas, minúsculas e acentuação.
+- **FR-043**: O sistema DEVE tratar a busca por documento como correspondência parcial
+  sobre o documento normalizado, aceitando tanto CPF quanto CNPJ, com ou sem pontuação e em
+  qualquer caixa — tanto o documento completo quanto um trecho dele localizam o cliente.
 - **FR-044**: O sistema DEVE informar, junto da listagem, o total de clientes que atendem
   ao critério de busca, para permitir a navegação entre páginas.
 - **FR-045**: Usuários DEVEM conseguir abrir um cliente da listagem e visualizar todos os
-  seus dados, incluindo a lista completa de endereços e de telefones.
+  seus dados, incluindo o tipo de pessoa, o documento e a lista completa de endereços e de
+  telefones.
 - **FR-046**: O sistema DEVE identificar visualmente, na visualização do cliente, qual é o
   endereço principal e qual é o telefone principal. A marcação de principal DEVE ser exibida
   exclusivamente no item marcado como principal de cada lista: todos os endereços e todos os
@@ -457,8 +553,11 @@ endereço que foi marcado como principal.
 
 ### Entidades Principais *(incluir se a feature envolve dados)*
 
-- **Cliente**: pessoa física registrada na base, raiz do agregado. Possui identificador
-  único e imutável, nome completo, CPF (único na base), e-mail, data de nascimento
+- **Cliente**: pessoa física ou jurídica registrada na base, raiz do agregado. Possui
+  identificador único e imutável, tipo de pessoa (física ou jurídica), nome (nome completo
+  da pessoa física ou razão social da pessoa jurídica), documento (CPF para pessoa física
+  ou CNPJ para pessoa jurídica — único na base, armazenado em forma normalizada), e-mail,
+  data de nascimento/fundação
   (opcional), a data/hora de criação e a data/hora da última alteração (vazia até a
   primeira alteração). Pode ter vários endereços e vários telefones. Nesta feature, um
   cliente, uma vez cadastrado, não é alterado nem removido pelos fluxos desta spec;
@@ -496,14 +595,17 @@ endereço que foi marcado como principal.
   10.000 clientes cadastrados na base.
 - **SC-005**: a conferência do endereço a partir do CEP é apresentada ao usuário, no
   momento da inclusão do endereço, em menos de 2 segundos em 95% das vezes.
-- **SC-006**: 100% das tentativas de cadastrar um cliente com CPF já existente são
-  recusadas — ao final de um teste com 1.000 cadastros concorrentes do mesmo CPF, existe
-  exatamente um cliente na base.
+- **SC-006**: 100% das tentativas de cadastrar um cliente com documento já existente são
+  recusadas — ao final de um teste com 1.000 cadastros concorrentes do mesmo documento,
+  existe exatamente um cliente na base.
+- **SC-006a**: 100% dos CNPJ aceitos pelo sistema passam na validação de dígitos
+  verificadores nos dois formatos, verificado por um conjunto de teste que contém CNPJ
+  numéricos e alfanuméricos válidos e inválidos.
 - **SC-007**: 100% dos endereços registrados na base correspondem a um CEP existente e a
   um município/UF existentes nas fontes oficiais, verificado por auditoria da base.
 - **SC-008**: 100% dos clientes que possuem ao menos um endereço têm exatamente um
   endereço principal, e o mesmo vale para telefones, verificado por auditoria da base.
-- **SC-009**: um usuário localiza um cliente específico por nome ou CPF em menos de 30
+- **SC-009**: um usuário localiza um cliente específico por nome ou documento em menos de 30
   segundos a partir da tela de consulta.
 - **SC-010**: o sistema atende 100 usuários usando o cadastro e a consulta simultaneamente
   sem degradação perceptível no tempo de resposta.
@@ -519,14 +621,22 @@ endereço que foi marcado como principal.
 - **Autenticação e autorização** estão fora do escopo e serão uma feature separada. Esta
   feature assume que o acesso é feito por usuários já identificados por outro meio e não
   impõe nenhuma restrição de permissão.
-- **Obrigatoriedade**: a descrição enumerou nome, CPF e e-mail como os únicos dados
+- **Obrigatoriedade**: a descrição enumerou nome, documento e e-mail como os únicos dados
   obrigatórios. Assume-se, portanto, que é possível cadastrar um cliente **sem nenhum
   endereço e sem nenhum telefone**. A exigência de "um deles marcado como principal" é
   interpretada como condicional: vale quando houver ao menos um item na lista.
-- **Pessoa física**: a descrição cita CPF e data de nascimento, portanto o cadastro atende
-  apenas pessoas físicas. CNPJ e dados de pessoa jurídica não fazem parte desta feature.
-- **Validação do CPF** é estrutural (dígitos verificadores). Não há consulta à Receita
-  Federal para confirmar a existência do CPF nem sua situação cadastral.
+- **Tipo de pessoa**: o cadastro atende pessoas físicas e jurídicas, com o tipo escolhido
+  na tela (FR-001a). O tipo determina o documento exigido (CPF ou CNPJ) e os rótulos do
+  nome e da data (FR-001b). Os demais dados — e-mail, endereços, telefones e aplicativos de
+  mensagem — são idênticos nos dois tipos, sem campos adicionais para pessoa jurídica
+  (nome fantasia, inscrição estadual, porte e ramo de atividade não fazem parte desta
+  feature). Como editar está fora do escopo, o tipo de pessoa é definido no cadastro e não
+  muda depois de salvo.
+- **Validação do documento** é estrutural (quantidade de caracteres e dígitos
+  verificadores). Não há consulta à Receita Federal para confirmar a existência do CPF ou do
+  CNPJ nem sua situação cadastral. O formato alfanumérico do CNPJ é aceito conforme o
+  padrão da Receita Federal descrito no FR-003a (12 primeiras posições alfanuméricas,
+  dígitos verificadores numéricos).
 - **Validação do e-mail** é de formato. Não há envio de mensagem de confirmação nem
   verificação de que a caixa postal existe.
 - **Fontes oficiais**: a consulta de CEP (serviço oficial de consulta de CEP) e de
@@ -542,15 +652,23 @@ endereço que foi marcado como principal.
   verdade, pois a validação feita na tela pode ter envelhecido entre a inclusão e o
   salvamento. A validação da tela é, portanto, conveniência de usabilidade, e não a
   garantia do invariante.
-- **Unicidade**: apenas o CPF é único na base. E-mail e telefone podem se repetir entre
-  clientes (casos reais: familiares que compartilham contato).
+- **Unicidade**: apenas o documento (CPF ou CNPJ) é único na base, em um mesmo espaço de
+  unicidade para os dois tipos de pessoa — não há risco de colisão entre tipos, pois CPF tem
+  11 caracteres e CNPJ tem 14. E-mail e telefone podem se repetir entre
+  clientes (casos reais: familiares que compartilham contato; filiais que compartilham
+  central de atendimento).
+- **Busca**: o campo único de busca aplica o texto digitado ao nome e ao documento ao mesmo
+  tempo, por correspondência parcial, e apresenta a união dos resultados (FR-042). Não há
+  detecção automática do tipo de texto digitado — decisão tomada porque o CNPJ alfanumérico
+  contém letras e qualquer heurística de detecção poderia esconder clientes existentes.
 - **Campos do endereço** (CEP, logradouro, número, complemento, bairro, município, UF)
   seguem o padrão usual de endereçamento brasileiro; a descrição citou explicitamente
   apenas CEP, município e UF.
 - **Formato do telefone**: assume-se número brasileiro, fixo ou móvel, com DDD. Código de
   país e ramal não fazem parte desta feature.
-- A **data de nascimento** é opcional por não constar na lista de campos obrigatórios da
-  descrição.
+- A **data de nascimento/fundação** é opcional por não constar na lista de campos
+  obrigatórios da descrição. É um único campo no registro do cliente, apenas rotulado
+  conforme o tipo de pessoa, e a regra de não aceitar data futura vale para os dois tipos.
 - Não há importação em massa, exportação de relatórios, integração com CRM nem histórico
   de alterações nesta feature.
 - **LGPD**: os dados cadastrados são dados pessoais. Esta feature assume a coleta e o

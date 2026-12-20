@@ -1,6 +1,6 @@
 # Contrato: Web API de Clientes
 
-**Feature**: `001-cadastro-clientes` | **Data**: 2026-12-17 | **Constituição**: v2.0.0
+**Feature**: `001-cadastro-clientes` | **Data**: 2026-12-20 | **Constituição**: v2.0.0
 
 Base path: `/api`. Todas as respostas de erro seguem RFC 7807 (`ProblemDetails`),
 conforme Princípio VI da Constituição. O projeto Web (Blazor) consome exclusivamente
@@ -18,6 +18,14 @@ responsabilidade da Web (FR-048a — ver [research.md](./../research.md) seção
 **Campos de auditoria em requisições**: os DTOs de entrada não declaram `createdAt` nem
 `updatedAt`; valores enviados pelo cliente para esses nomes são ignorados pela
 desserialização (Princípio VII).
+
+**Tipo de pessoa e documento**: o cliente tem um campo `personType`, com os valores
+`"NaturalPerson"` (pessoa física) e `"LegalPerson"` (pessoa jurídica), e um único campo
+`document`, que carrega CPF ou CNPJ conforme o tipo — não existem campos `cpf` e `cnpj`
+separados. A Api valida `document` segundo `personType` e o armazena normalizado (sem
+pontuação, maiúsculas — FR-004a); nas respostas, `document` vem na forma normalizada. A
+serialização usa os nomes dos membros do enum; os literais `F`/`J` são detalhe de
+persistência e não aparecem no contrato (ver [data-model.md](./../data-model.md)).
 
 **Código IBGE do município**: não aparece em nenhum corpo de requisição nem de resposta
 deste contrato. É resolvido no servidor junto à fonte oficial do IBGE, gravado no endereço
@@ -55,10 +63,11 @@ autoritativa. Nenhum endereço do corpo é aceito com base em validação anteri
 **Request body**:
 ```json
 {
-  "fullName": "string (obrigatório, máx 200)",
-  "cpf": "string (obrigatório, com ou sem máscara)",
+  "personType": "NaturalPerson | LegalPerson (obrigatório)",
+  "name": "string (obrigatório, máx 200)",
+  "document": "string (obrigatório, com ou sem máscara; CPF se NaturalPerson, CNPJ se LegalPerson)",
   "email": "string (obrigatório, máx 254)",
-  "birthDate": "date | null",
+  "birthOrFoundationDate": "date | null",
   "addresses": [
     {
       "zipCode": "string (obrigatório, 8 dígitos)",
@@ -89,13 +98,22 @@ com `Location: /api/customers/{id}`.
 
 **422 Unprocessable Entity** (`ProblemDetails`, `errors` por campo, formato
 `extensions` compatível com validação ASP.NET Core): um ou mais campos inválidos.
-Campos possíveis em `errors`: `fullName`, `cpf`, `email`, `birthDate`,
-`addresses[i].zipCode`, `addresses[i].number`, `addresses[i].city`, `addresses[i].state`,
-`addresses` (sem principal definido), `phones[i].number`,
-`phones[i].messagingApps[j].otherAppName`, `phones` (sem principal definido, ou
-duplicidade de número).
-Cobre: FR-002, FR-003, FR-005, FR-006, FR-007, FR-013 a FR-015, FR-020, FR-023, FR-024,
-FR-026, FR-029, FR-033.
+Campos possíveis em `errors`: `personType`, `name`, `document`, `email`,
+`birthOrFoundationDate`, `addresses[i].zipCode`, `addresses[i].number`,
+`addresses[i].city`, `addresses[i].state`, `addresses` (sem principal definido),
+`phones[i].number`, `phones[i].messagingApps[j].otherAppName`, `phones` (sem principal
+definido, ou duplicidade de número).
+Cobre: FR-002, FR-003, FR-003a, FR-003b, FR-005, FR-006, FR-007, FR-013 a FR-015, FR-020,
+FR-023, FR-024, FR-026, FR-029, FR-033.
+
+A chave `document` cobre todos os motivos de recusa do documento: ausente, com quantidade
+de caracteres incompatível com o tipo, com letras quando `personType` é `NaturalPerson`
+(FR-003b), com dígitos verificadores não numéricos no CNPJ, ou com dígitos verificadores
+que não conferem em qualquer dos dois formatos de CNPJ (FR-003a). A mensagem nomeia o
+documento esperado para o tipo escolhido ("CPF inválido" / "CNPJ inválido"), e é essa
+mensagem que a Web exibe ao usuário que trocou o tipo depois de preencher o documento
+(FR-001c). A chave `personType` só aparece se o valor recebido não for um dos dois membros
+do enum — a tela nunca envia vazio (FR-001a).
 
 **422 Unprocessable Entity** (adicional, mesmo formato): falha na **revalidação** de algum
 endereço recebido (FR-040c) — CEP não encontrado na fonte oficial (FR-034); combinação de
@@ -106,8 +124,11 @@ endereço falhou; nenhum cliente é registrado, mesmo que os demais endereços e
 válidos. Esta resposta ocorre inclusive para endereços aprovados na inclusão cujo estado
 mudou até o salvamento (cenário 12 da História 4).
 
-**409 Conflict** (`ProblemDetails`): CPF já cadastrado para outro cliente. Cobre:
-FR-004, cenário de concorrência (SC-006).
+**409 Conflict** (`ProblemDetails`): documento já cadastrado para outro cliente. A
+comparação é feita sobre a forma normalizada, então formatações diferentes
+(`123.456.789-09` × `12345678909`) e caixas diferentes (`ab1234560001` ×
+`AB1234560001`) colidem como esperado, independentemente do tipo de pessoa (FR-004,
+FR-004a). Cobre: FR-004, cenário de concorrência (SC-006).
 
 **503 Service Unavailable** (`ProblemDetails`): não foi possível confirmar algum endereço
 informado durante a revalidação. Duas causas, com a mesma resposta (FR-038):
@@ -126,9 +147,12 @@ consultar o IBGE" (503) está detalhada em [research.md](./../research.md) seç�
 Lista/busca clientes de forma paginada.
 
 **Query params**:
-- `search` (opcional): texto livre; se corresponder a um CPF (com ou sem pontuação),
-  busca por CPF exato (FR-043); caso contrário, busca por trecho do nome completo,
-  ignorando caixa e acentuação (FR-042).
+- `search` (opcional): texto livre aplicado **simultaneamente** ao nome e ao documento,
+  devolvendo a união dos resultados — todos os clientes cujo nome contém o texto e todos
+  cujo documento contém o texto (FR-042). A Api **não** tenta deduzir se o texto é nome ou
+  documento. A comparação com o nome é parcial, ignorando caixa e acentuação (FR-042a); a
+  comparação com o documento é parcial sobre a forma normalizada, então a pontuação
+  digitada (`456.789`) é descartada e a caixa é irrelevante (FR-043).
 - `page` (opcional, padrão `1`).
 - `pageSize` (opcional, padrão `20` — FR-041).
 
@@ -139,29 +163,30 @@ Lista/busca clientes de forma paginada.
   "page": 1,
   "pageSize": 20,
   "items": [
-    { "id": "guid", "fullName": "string", "cpf": "string" }
+    { "id": "guid", "personType": "NaturalPerson | LegalPerson", "name": "string", "document": "string" }
   ]
 }
 ```
 Lista vazia (`items: []`) quando nenhum cliente corresponder, com `total: 0` — sem erro
-(FR-047, cenários 5 e 6 da História 2). Resultados ordenados alfabeticamente por
-`fullName` (FR-041). Página além da última devolve `items: []` com o `total` real (caso de
+(FR-047, cenários 6 e 7 da História 2). Resultados ordenados alfabeticamente por
+`name` (FR-041). Página além da última devolve `items: []` com o `total` real (caso de
 borda da spec).
 
 ## `GET /api/customers/{id}`
 
-Retorna os dados completos de um cliente, incluindo todos os endereços e telefones, com
-indicação de qual é o principal em cada lista (FR-045, FR-046), e os dados de auditoria do
-agregado consumidos pela modal (FR-048).
+Retorna os dados completos de um cliente, incluindo o tipo de pessoa, o documento e todos
+os endereços e telefones, com indicação de qual é o principal em cada lista (FR-045,
+FR-046), e os dados de auditoria do agregado consumidos pela modal (FR-048).
 
 **200 OK**:
 ```json
 {
   "id": "guid",
-  "fullName": "string",
-  "cpf": "string",
+  "personType": "NaturalPerson | LegalPerson",
+  "name": "string",
+  "document": "string",
   "email": "string",
-  "birthDate": "date | null",
+  "birthOrFoundationDate": "date | null",
   "createdAt": "2026-12-17T14:32:05Z",
   "updatedAt": null,
   "addresses": [

@@ -1,6 +1,6 @@
 # Guia de Validação: Cadastro de Clientes
 
-**Feature**: `001-cadastro-clientes` | **Data**: 2026-12-17 | **Constituição**: v2.0.0
+**Feature**: `001-cadastro-clientes` | **Data**: 2026-12-20 | **Constituição**: v2.0.0
 
 ## Pré-requisitos
 
@@ -28,7 +28,7 @@ dotnet ef database update --project src/CadastroCliente.Infrastructure --startup
 ```
 
 Isso cria o schema (`customers`, `addresses`, `phones`, `phone_messaging_apps`) e habilita
-a extensão `unaccent` (ver [data-model.md](./data-model.md)).
+as extensões `unaccent` e `pg_trgm` (ver [data-model.md](./data-model.md)).
 
 ## Executar a Api e a Web
 
@@ -53,28 +53,55 @@ determinística com `FakeTimeProvider` (seção 9).
 
 ### História 1 — Cadastrar um cliente (P1)
 
-1. Abrir a tela de cadastro na Web.
-2. Preencher nome completo, CPF válido, e-mail válido; deixar data de nascimento em
-   branco; salvar. **Esperado**: confirmação de cadastro concluído (cenário de aceite 1
-   e 8 da spec).
-3. Tentar salvar com nome, CPF e e-mail vazios. **Esperado**: os três campos com borda
-   avermelhada e mensagem de obrigatoriedade (cenário 2).
-4. Repetir o cadastro do passo 2 com o mesmo CPF. **Esperado**: recusa por duplicidade,
-   somente o campo CPF sinalizado, demais dados preservados na tela (cenário 4).
+1. Abrir a tela de cadastro na Web. **Esperado**: tipo "pessoa física" já marcado e
+   rótulos "Nome completo", "CPF" e "Data de nascimento" (cenário 3).
+2. Preencher nome completo, CPF válido, e-mail válido; deixar a data em branco; salvar.
+   **Esperado**: confirmação de cadastro concluído (cenários 1 e 15).
+3. Trocar o tipo para "pessoa jurídica". **Esperado**: rótulos passam a "Razão social",
+   "CNPJ" e "Data de fundação", e o valor já digitado no documento **permanece** no campo
+   (cenário 4, FR-001c).
+4. Com o tipo "pessoa jurídica", preencher razão social, um CNPJ **numérico** válido e
+   e-mail; salvar. **Esperado**: cliente registrado como pessoa jurídica (cenário 2).
+5. Repetir com um CNPJ **alfanumérico** válido (letras nas 12 primeiras posições, dígitos
+   verificadores numéricos corretos). **Esperado**: cadastro aceito (cenário 8, FR-003a).
+6. Informar um CNPJ alfanumérico com dígitos verificadores incorretos. **Esperado**: campo
+   do documento sinalizado com "CNPJ inválido" (cenário 9).
+7. Informar um CNPJ de 14 caracteres cujos dois últimos sejam letras. **Esperado**: campo
+   sinalizado por formato inválido (caso de borda da spec).
+8. Com o tipo "pessoa física", digitar letras no documento. **Esperado**: campo sinalizado
+   com "CPF inválido" (cenário 6, FR-003b).
+9. Tentar salvar com nome, documento e e-mail vazios. **Esperado**: os três campos com
+   borda avermelhada e mensagem de obrigatoriedade; o tipo de pessoa **não** é sinalizado,
+   pois nunca fica em branco (cenário 5, FR-001a).
+10. Repetir o cadastro do passo 2 com o mesmo CPF. **Esperado**: recusa por duplicidade,
+    somente o campo do documento sinalizado, demais dados preservados na tela (cenário 10).
+11. Repetir o cadastro do passo 5 informando o mesmo CNPJ alfanumérico com as letras em
+    **minúsculas**. **Esperado**: recusa por duplicidade — o documento é comparado na forma
+    normalizada (cenário 11, FR-004a).
 
 Ver contrato `POST /api/customers` em
 [contracts/clientes-api.md](./contracts/clientes-api.md).
 
 ### História 2 — Consultar e localizar clientes (P2)
 
-1. Com ao menos um cliente cadastrado, abrir a tela de consulta. **Esperado**: listagem
-   paginada, ordenada por nome, com total exibido (cenário 1).
+1. Com ao menos um cliente pessoa física e um pessoa jurídica cadastrados, abrir a tela de
+   consulta. **Esperado**: listagem paginada, ordenada por nome, com total exibido
+   (cenário 1).
 2. Buscar por um trecho do nome em caixa/acentuação diferente da cadastrada (ex.: `jose`
    para "José"). **Esperado**: cliente encontrado (cenário 2; caso de borda de
    acentuação).
-3. Buscar pelo CPF sem pontuação. **Esperado**: cliente encontrado (cenário 3).
-4. Buscar um termo sem correspondência. **Esperado**: listagem vazia com indicação de
-   "nenhum resultado", sem erro (cenário 5).
+3. Buscar pelo CPF sem pontuação e, depois, por um **trecho** dele (ex.: `456789`).
+   **Esperado**: cliente encontrado nos dois casos (cenário 3, FR-043).
+4. Buscar por um trecho de documento **com** pontuação (ex.: `456.789`). **Esperado**:
+   cliente encontrado — a pontuação digitada é descartada antes da comparação (caso de
+   borda da spec).
+5. Com um cliente cujo nome contém `AB` e outro cujo CNPJ alfanumérico contém `AB`, buscar
+   por `AB`. **Esperado**: **os dois** clientes na listagem — a busca é a união de nome e
+   documento, sem detecção de tipo (cenário 4, FR-042).
+6. Abrir um cliente da listagem. **Esperado**: dados completos incluindo tipo de pessoa e
+   documento (cenário 5, FR-045).
+7. Buscar um termo sem correspondência. **Esperado**: listagem vazia com indicação de
+   "nenhum resultado", sem erro (cenário 6).
 
 Ver contrato `GET /api/customers` e `GET /api/customers/{id}` em
 [contracts/clientes-api.md](./contracts/clientes-api.md).
@@ -83,20 +110,20 @@ Ver contrato `GET /api/customers` e `GET /api/customers/{id}` em
 
 1. Abrir um cliente recém-cadastrado e acionar a opção de ver os dados de auditoria.
    **Esperado**: modal aberta exibindo a data de criação no formato `dd/MM/yyyy HH:mm:ss`,
-   já convertida para o horário de Brasília (cenário 7).
+   já convertida para o horário de Brasília (cenário 8).
 2. Conferir o campo de última alteração do mesmo cliente. **Esperado**: `—`, pois nenhuma
-   alteração ocorreu — nos fluxos desta feature esse é sempre o caso (cenário 8,
+   alteração ocorreu — nos fluxos desta feature esse é sempre o caso (cenário 9,
    Premissas da spec).
 3. Conferir o valor cru devolvido pela Api (`GET /api/customers/{id}`). **Esperado**:
    `createdAt` em UTC com sufixo `Z` e `updatedAt: null` — a conversão de fuso é feita na
    Web (FR-048a). Conferir também que a resposta **não** traz código IBGE em nenhum
    endereço (FR-032).
 4. Com a modal aberta, pressionar `Esc`. **Esperado**: modal fecha e o foco volta ao
-   elemento que a abriu (cenário 9).
+   elemento que a abriu (cenário 10).
 5. Reabrir a modal e clicar fora dela. **Esperado**: a modal **permanece aberta**
    (FR-048b).
 6. Fechar pelo botão de fechar. **Esperado**: modal fecha e o foco volta ao elemento que a
-   abriu (cenário 9).
+   abriu (cenário 10).
 
 ### História 3 — Vários telefones (P3)
 
@@ -172,6 +199,27 @@ SELECT column_name, data_type, is_nullable
   FROM information_schema.columns
  WHERE table_name = 'customers' AND column_name IN ('created_at', 'updated_at');
 -- Esperado: created_at timestamptz NOT NULL; updated_at timestamptz NULL.
+
+-- Documento em coluna única, dimensionada pelo maior documento, e tipo de pessoa restrito
+-- a F/J (FR-003a, FR-004).
+SELECT column_name, data_type, character_maximum_length, is_nullable
+  FROM information_schema.columns
+ WHERE table_name = 'customers' AND column_name IN ('document', 'person_type');
+-- Esperado: document character varying(14) NOT NULL; person_type character(1) NOT NULL.
+-- Esperado: nenhuma coluna cpf nem cnpj existe na tabela.
+
+-- Documento sempre normalizado: sem pontuação, maiúsculas, 11 ou 14 caracteres (FR-004a).
+SELECT count(*) FROM customers
+ WHERE document <> upper(document)
+    OR document ~ '[^0-9A-Z]'
+    OR length(document) NOT IN (11, 14);
+-- Esperado: 0.
+
+-- Documento coerente com o tipo de pessoa (FR-003, FR-003b).
+SELECT count(*) FROM customers
+ WHERE (person_type = 'F' AND document !~ '^[0-9]{11}$')
+    OR (person_type = 'J' AND document !~ '^[0-9A-Z]{12}[0-9]{2}$');
+-- Esperado: 0.
 
 -- Nenhum endereço gravado sem código IBGE (FR-032, SC-007).
 SELECT count(*) FROM addresses WHERE city_ibge_code IS NULL OR city_ibge_code = '';

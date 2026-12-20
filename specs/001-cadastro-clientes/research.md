@@ -1,6 +1,6 @@
 # Pesquisa Técnica: Cadastro de Clientes
 
-**Feature**: `001-cadastro-clientes` | **Data**: 2026-12-17 | **Constituição**: v2.0.0
+**Feature**: `001-cadastro-clientes` | **Data**: 2026-12-20 | **Constituição**: v2.0.0
 
 ## 1. Banco de dados e acesso a dados
 
@@ -23,10 +23,9 @@ ambiente local.
 ### 1.1 Extensão `unaccent` para busca insensível a acentuação
 
 **Decisão**: habilitar a extensão `unaccent` do PostgreSQL via migration
-(`CREATE EXTENSION IF NOT EXISTS unaccent;`) e criar um índice funcional sobre
-`lower(unaccent(full_name))` para suportar a busca por trecho do nome
-ignorando maiúsculas/minúsculas e acentuação (FR-042) com desempenho adequado a
-SC-004 (95% das buscas < 1s com 10.000 clientes).
+(`CREATE EXTENSION IF NOT EXISTS unaccent;`) e comparar o trecho buscado contra
+`lower(unaccent(name))`, ignorando maiúsculas/minúsculas e acentuação
+(FR-042a).
 
 **Racional**: `unaccent` é parte do pacote `contrib` padrão do PostgreSQL, não exige
 infraestrutura adicional, e permite fazer a comparação diretamente no banco, evitando
@@ -35,6 +34,32 @@ trazer todos os registros para a aplicação para normalizar em memória.
 **Alternativas consideradas**: normalizar em memória na aplicação → rejeitado, não
 escala para 10.000+ registros dentro do orçamento de 1s; usar `citext` ou `ILIKE` puro →
 resolve case-insensitive mas não acentuação, insuficiente sozinho.
+
+### 1.2 Extensão `pg_trgm` para correspondência parcial de nome e documento
+
+**Decisão**: habilitar também a extensão `pg_trgm` via migration
+(`CREATE EXTENSION IF NOT EXISTS pg_trgm;`) e criar dois índices GIN de trigrama:
+`lower(unaccent(name)) gin_trgm_ops` e `document gin_trgm_ops`. A busca única
+(FR-042) é traduzida para um `WHERE lower(unaccent(name)) LIKE '%trecho%' OR document
+LIKE '%TRECHO%'`, onde o trecho do documento é normalizado (sem pontuação, maiúsculas)
+antes de compor o predicado (FR-043).
+
+**Racional**: tanto a busca por nome quanto a busca por documento passaram a ser
+**correspondência parcial** (FR-042a, FR-043), e um predicado com curinga à esquerda
+(`LIKE '%x%'`) não usa índice B-tree — o índice funcional que atendia a versão anterior
+da spec (busca exata por CPF + prefixo de nome) deixou de servir. O índice GIN de
+trigrama é o mecanismo nativo do PostgreSQL para esse padrão e mantém SC-004 (95% das
+buscas < 1s com 10.000 clientes) sem varredura sequencial. `pg_trgm` é `contrib` padrão,
+como `unaccent`, sem infraestrutura adicional.
+
+**Alternativas consideradas**:
+- Manter apenas o índice B-tree funcional → rejeitado; não é usado por `LIKE '%x%'`,
+  resultando em seq scan a cada busca.
+- Busca full-text (`tsvector`) → rejeitado; é orientada a palavras inteiras e radicais, e
+  não encontraria "AB" dentro de `AB1234560001` nem um trecho no meio de um nome.
+- Nenhum índice, confiando em seq scan sobre 10.000 linhas → rejeitado como decisão de
+  projeto: funcionaria no volume atual, mas SC-004 é um critério explícito e o custo do
+  índice é uma linha de migration.
 
 ## 2. Validação de CEP (ViaCEP)
 
@@ -135,36 +160,113 @@ o endereço **nunca** é gravado sem o código.
 simplicidade (Princípio V, YAGNI) e porque a spec não pede retentativa automática, apenas
 que o usuário tente novamente.
 
-## 5. Validação estrutural de CPF
+## 5. Tipo de pessoa e documento (CPF/CNPJ) em coluna única
 
-**Decisão**: implementar a validação de CPF (quantidade de dígitos e dígitos
-verificadores, algoritmo módulo 11 padrão da Receita Federal) como um value object no
-projeto Domain (`Cpf`), sem chamada a serviço externo (a spec explicitamente não exige
-consulta à Receita Federal).
+**Decisão**: o cliente tem **duas** colunas para identificação fiscal, e não uma por tipo
+de documento:
 
-**Racional**: validação puramente estrutural, determinística e testável sem
-dependências externas — alinhado ao Princípio IV (toda regra de negócio tem teste
-unitário) e à Premissa da spec sobre CPF.
+| Propriedade (Domain) | Coluna (PostgreSQL) | Tipo | Observação |
+|---|---|---|---|
+| `PersonType` | `person_type` | `char(1)` + `CHECK (person_type IN ('F','J'))` | `'F'` = pessoa física, `'J'` = pessoa jurídica |
+| `Document` | `document` | `varchar(14)` `NOT NULL` | forma normalizada: sem pontuação, maiúsculas; 11 caracteres para CPF, 14 para CNPJ |
 
-**Alternativas consideradas**: biblioteca de terceiros para validação de CPF →
-rejeitada; o algoritmo é simples o suficiente para implementar e testar diretamente no
-Domain, evitando dependência externa desnecessária (Princípio V).
+`varchar(14)` é dimensionado pelo **maior** dos dois documentos (CNPJ = 14 caracteres) e
+é `varchar`, não `numeric`, porque o CNPJ alfanumérico admite letras nas 12 primeiras
+posições (FR-003a). Nenhuma coluna separada `cpf`/`cnpj` existe: o tipo de pessoa é quem
+diz como interpretar e validar o conteúdo de `document` (FR-003).
 
-## 6. Concorrência e unicidade de CPF
+No domínio, `PersonType` é um `enum` com identificadores em inglês (Princípio I) —
+`NaturalPerson` e `LegalPerson` — persistido como `'F'`/`'J'` por um
+`ValueConverter` do EF Core. Os literais `F`/`J` são o **valor de dado** definido pela
+spec, não identificadores de código: o enum, a propriedade e a coluna permanecem em
+inglês, e `NaturalPerson`/`LegalPerson` é a terminologia jurídica em inglês que
+corresponde exatamente a pessoa física/jurídica, preservando a mnemônica das letras
+gravadas.
 
-**Decisão**: unicidade de CPF garantida por índice único no banco de dados sobre a
-coluna normalizada de CPF (apenas dígitos). Conflito de unicidade detectado pelo banco
-(exceção de violação de constraint) é traduzido, na camada Application, para um
-resultado de negócio "CPF já cadastrado", sem vazar detalhes de infraestrutura
-(Princípio VI), retornado pela Api como ProblemDetails 409/422.
+**Racional**: unicidade do documento vale para os dois tipos em um mesmo espaço (Premissa
+"Unicidade" da spec), e uma coluna única com um índice único é a forma direta de
+expressá-la — com colunas separadas seria preciso um índice por coluna e nenhum deles
+garantiria a unicidade global. A busca parcial por documento (FR-043) também se resolve
+com um único predicado sobre uma única coluna. O `CHECK` em `person_type` impede, no
+nível do banco, um terceiro valor surgir por bug de mapeamento.
 
-**Racional**: SC-006 exige que, em 1.000 cadastros concorrentes do mesmo CPF, exista
+**Alternativas consideradas**:
+- Colunas `cpf` e `cnpj` separadas, uma nula conforme o tipo → rejeitado; duas colunas
+  mutuamente exclusivas exigem `CHECK` de exclusividade, dois índices e um predicado
+  `OR` em toda busca, e não garantem unicidade entre tipos.
+- Coluna `document` sem `person_type`, deduzindo o tipo pelo tamanho (11 vs 14) →
+  rejeitado; o tipo é um dado escolhido pelo usuário na tela (FR-001a), exibido na
+  consulta (FR-045) e usado para rotular nome e data (FR-001b) — inferi-lo seria perder
+  informação declarada e reintroduzir a heurística que a spec rejeitou na busca.
+- `person_type` como `smallint` ou `varchar` com a palavra inteira → rejeitado; a spec
+  fixa `F`/`J` como representação, e `char(1)` com `CHECK` é a tradução literal.
+- Normalizar apenas na aplicação, gravando o documento como digitado → rejeitado; a
+  unicidade precisa ser garantida pelo banco (seção 6) e isso exige que a coluna já
+  contenha a forma normalizada.
+
+### 5.1 Validação estrutural do documento
+
+**Decisão**: implementar a validação como um value object `Document` no projeto Domain,
+criado por `Document.Create(string raw, PersonType personType)`, que normaliza (remove
+`.`, `-`, `/`, espaços; converte letras para maiúsculas) e delega a conferência a uma de
+duas regras selecionadas pelo tipo de pessoa:
+
+- **CPF** (pessoa física): 11 caracteres, **somente dígitos** — a presença de qualquer
+  letra é inválida (FR-003b) —, dois dígitos verificadores conferidos pelo módulo 11
+  padrão da Receita Federal.
+- **CNPJ** (pessoa jurídica): 14 caracteres, as 12 primeiras alfanuméricas (`0-9`,
+  `A-Z`), os 2 últimos **obrigatoriamente numéricos** (FR-003a; o caso de borda da spec
+  sobre dígitos verificadores em letra cai aqui). Os dígitos verificadores são conferidos
+  pelo mesmo módulo 11, com os pesos usuais (`5,4,3,2,9,8,7,6,5,4,3,2` para o primeiro e
+  `6,5,4,3,2,9,8,7,6,5,4,3,2` para o segundo), substituindo cada caractere pelo seu
+  **código ASCII menos 48** — `'0'..'9'` → `0..9`, `'A'..'Z'` → `17..42`. Para um CNPJ
+  totalmente numérico essa conta é idêntica à tradicional, o que faz uma única
+  implementação atender aos dois formatos (SC-006a).
+
+Sequências de um mesmo caractere repetido (`00000000000`, `AAAAAAAAAAAA00`) são
+recusadas: elas satisfazem o módulo 11 por construção e não são documentos válidos.
+Nenhuma chamada a serviço externo é feita — a spec explicitamente não exige consulta à
+Receita Federal (Premissa "Validação do documento").
+
+**Racional**: validação puramente estrutural, determinística e testável sem dependências
+externas — alinhado ao Princípio IV (toda regra de negócio tem teste unitário). Concentrar
+a decisão "qual regra se aplica" dentro do value object evita que a escolha por tipo de
+pessoa se espalhe por Application, Api e Web em condicionais duplicadas (Princípio III).
+
+**Alternativas consideradas**:
+- Value objects separados `Cpf` e `Cnpj` sem um `Document` comum → rejeitado; a entidade
+  precisa de **uma** propriedade persistida em **uma** coluna, e um par de tipos
+  alternativos obrigaria a entidade a conhecer os dois.
+- Biblioteca de terceiros para validação de CPF/CNPJ → rejeitada; o algoritmo é simples o
+  suficiente para implementar e testar diretamente no Domain, e o formato alfanumérico
+  ainda tem suporte irregular nas bibliotecas disponíveis (Princípio V).
+- Duas tabelas de pesos declaradas separadamente para CNPJ numérico e alfanumérico →
+  rejeitado; é a mesma conta, e duplicá-la contraria o Princípio III.
+
+## 6. Concorrência e unicidade do documento
+
+**Decisão**: unicidade garantida por índice único no banco de dados sobre a coluna
+`document` (forma normalizada, maiúsculas, sem pontuação) — um único espaço de unicidade
+para pessoas físicas e jurídicas, **sem** incluir `person_type` na chave. Conflito de
+unicidade detectado pelo banco (exceção de violação de constraint) é traduzido, na camada
+Application, para um resultado de negócio "documento já cadastrado", sem vazar detalhes de
+infraestrutura (Princípio VI), retornado pela Api como ProblemDetails 409.
+
+**Racional**: SC-006 exige que, em 1.000 cadastros concorrentes do mesmo documento, exista
 exatamente um cliente ao final — apenas verificação em memória/aplicação antes do
 `INSERT` não garante isso sob concorrência real; a constraint do banco é a única garantia
-atômica.
+atômica. Como a coluna guarda a forma normalizada, o índice único já resolve os casos de
+borda de formatação diferente e de caixa diferente (`ab1234560001` vs `AB1234560001`) sem
+índice funcional.
 
-**Alternativas consideradas**: lock otimista/pessimista na aplicação → desnecessário e
-mais complexo que uma constraint única, que o PostgreSQL já resolve nativamente.
+**Alternativas consideradas**:
+- Índice único composto (`person_type`, `document`) → rejeitado; permitiria o mesmo
+  documento em tipos diferentes, contrariando a Premissa "Unicidade" da spec.
+- Índice único funcional sobre `upper(document)` → desnecessário; a normalização para
+  maiúsculas acontece no value object antes de persistir (FR-004a), então a coluna nunca
+  contém minúsculas.
+- Lock otimista/pessimista na aplicação → desnecessário e mais complexo que uma constraint
+  única, que o PostgreSQL já resolve nativamente.
 
 ## 7. Testes de integração
 
@@ -197,10 +299,12 @@ camadas da Constituição (Domain, Application, Infrastructure, Api, Web) e test
 com dependências apontando para dentro).
 
 **Idioma dos identificadores** (Princípio I): os segmentos internos de namespace, nomes de
-classes, propriedades e colunas do banco são em inglês (`Customers`, `Customer`,
-`FullName`, `full_name`). O prefixo `CadastroCliente` é mantido como nome próprio do
-produto/solução, não como identificador traduzível. O mapeamento entre o vocabulário de
-negócio em pt-BR das specs e os identificadores em inglês está em
+classes, propriedades e colunas do banco são em inglês (`Customers`, `Customer`, `Name`,
+`name`, `PersonType`, `person_type`, `Document`, `document`). O prefixo `CadastroCliente`
+é mantido como nome próprio do produto/solução, não como identificador traduzível. Os
+únicos valores em português que permanecem são **dados**, não identificadores: as letras
+`F`/`J` gravadas em `person_type`, fixadas pela spec (ver seção 5). O mapeamento entre o
+vocabulário de negócio em pt-BR das specs e os identificadores em inglês está em
 [data-model.md](./data-model.md).
 
 ## 9. Auditoria do agregado (Princípio VII, v2.0.0)
@@ -211,7 +315,7 @@ e `UpdatedAt` (`DateTime?`, nulo na criação). `Address`, `Phone` e
 armazenados em UTC (`timestamp with time zone` no PostgreSQL) e preenchidos pelo próprio
 domínio a partir de uma abstração de tempo injetável — o `TimeProvider` do .NET
 (`TimeProvider.System` em produção; `FakeTimeProvider` de
-`Microsoft.Extensions.TimeProvider.Testing` nos testes). Valores de `criadoEm`/`alteradoEm`
+`Microsoft.Extensions.TimeProvider.Testing` nos testes). Valores de `createdAt`/`updatedAt`
 eventualmente presentes em um corpo de requisição são ignorados: os DTOs de entrada da Api
 sequer declaram essas propriedades.
 
@@ -240,12 +344,12 @@ regra pronta, mas nenhum fluxo de UI é criado para exercitá-la (Princípio V).
 
 ## 10. Exibição das datas de auditoria e modal (FR-048, FR-048a, FR-048b)
 
-**Decisão**: a Api devolve `criadoEm` e `alteradoEm` em UTC, no formato ISO 8601 com
-sufixo `Z` (`alteradoEm: null` enquanto não houver alteração). A conversão para o horário
+**Decisão**: a Api devolve `createdAt` e `updatedAt` em UTC, no formato ISO 8601 com
+sufixo `Z` (`updatedAt: null` enquanto não houver alteração). A conversão para o horário
 de Brasília e a formatação `dd/MM/yyyy HH:mm:ss` acontecem **na camada Web**, no momento de
 renderizar a modal, usando `TimeZoneInfo.FindSystemTimeZoneById("America/Sao_Paulo")` —
 identificador IANA, resolvido no Windows pelo suporte a IDs IANA do .NET. Quando
-`alteradoEm` for nulo, a Web exibe `—`.
+`updatedAt` for nulo, a Web exibe `—`.
 
 A modal é fechada por botão de fechar e pela tecla `Esc`; clique no backdrop não a fecha; o
 foco retorna ao elemento que a abriu. Implementada com o elemento nativo `<dialog>` aberto
@@ -266,3 +370,29 @@ Api. Manter o transporte em UTC/ISO 8601 preserva a Api livre de fuso do cliente
   rejeitado por YAGNI (Princípio V); a spec fixa um único fuso.
 - Modal própria em `div` + CSS + handlers de teclado → rejeitado; reimplementa
   acessibilidade (foco, `Esc`, inertização do fundo) que o `<dialog>` já oferece.
+
+## 11. Rótulos dependentes do tipo de pessoa na Web (FR-001a/b/c)
+
+**Decisão**: a Web mantém o tipo de pessoa como um seletor com `NaturalPerson`
+pré-selecionado (FR-001a) e troca apenas os **rótulos** dos três campos dependentes do
+tipo — nome, documento e data — a partir de um mapa estático na camada de apresentação
+("Nome completo"/"Razão social", "CPF"/"CNPJ", "Data de nascimento"/"Data de fundação").
+Ao trocar o tipo, o valor digitado no documento é **preservado** no estado do formulário
+(FR-001c); a Web não revalida nem limpa o campo — quem recusa o valor incompatível é a
+Api, no `POST`, devolvendo `422` com a chave `document`, que a Web apenas reflete.
+
+**Racional**: rótulo é apresentação pura e cabe à Web (Princípio II). A regra "qual
+documento é exigido por qual tipo" é de negócio e vive no value object `Document`
+(seção 5.1) — duplicá-la na Web para limpar/validar o campo na troca de tipo criaria a
+divergência cliente/servidor que o Princípio II proíbe. Preservar o valor digitado é
+exigência literal de FR-001c.
+
+**Alternativas consideradas**:
+- Limpar o campo de documento ao trocar o tipo → rejeitado; contraria FR-001c, que exige
+  preservar o valor digitado.
+- Validar na Web o documento conforme o tipo, antes de salvar → rejeitado; seria regra de
+  negócio na Web (Princípio II). A sinalização visual do campo continua sendo apenas o
+  espelho da resposta da Api.
+- Dois formulários distintos (um por tipo de pessoa) → rejeitado; a spec é explícita em
+  manter um único campo de nome, de documento e de data, apenas rotulados conforme o tipo
+  (FR-001b).

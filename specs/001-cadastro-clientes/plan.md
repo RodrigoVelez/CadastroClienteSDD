@@ -1,21 +1,35 @@
 # Implementation Plan: Cadastro de Clientes
 
-**Branch**: `001-cadastro-clientes` | **Date**: 2026-12-17 | **Spec**: [spec.md](./spec.md)
+**Branch**: `001-cadastro-clientes` | **Date**: 2026-12-20 | **Spec**: [spec.md](./spec.md)
 
 **Constituição aplicável**: v2.0.0 (`.specify/memory/constitution.md`)
 
 ## Summary
 
-Cadastro web de clientes (pessoa física) com nome completo, CPF (único, validado
-estruturalmente), e-mail e data de nascimento opcional, permitindo múltiplos endereços
-(validados contra ViaCEP e a API de localidades do IBGE) e múltiplos telefones (com
-indicação de aplicativos de mensagem), cada lista com exatamente um item marcado como
-principal quando não vazia. Inclui consulta paginada com busca única por nome ou CPF e
-modal de auditoria do cliente.
+Cadastro web de clientes **pessoa física ou jurídica**, com tipo de pessoa escolhido na
+tela, nome (nome completo ou razão social), documento (CPF ou CNPJ — único, validado
+estruturalmente), e-mail e data de nascimento/fundação opcional, permitindo múltiplos
+endereços (validados contra ViaCEP e a API de localidades do IBGE) e múltiplos telefones
+(com indicação de aplicativos de mensagem), cada lista com exatamente um item marcado como
+principal quando não vazia. Inclui consulta paginada com busca única por trecho do nome ou
+do documento e modal de auditoria do cliente.
 
 Abordagem técnica: solução .NET 10 em camadas (Domain, Application, Infrastructure, Api,
 Web/Blazor) conforme a Constituição, persistindo em PostgreSQL 18 (via
-`docker-compose.yml` já existente na raiz) através de EF Core 10. O endereço é confirmado
+`docker-compose.yml` já existente na raiz) através de EF Core 10.
+
+CPF e CNPJ ocupam uma **única coluna** `document` (`varchar(14)`, dimensionada pelo maior
+dos dois documentos e alfanumérica para suportar o CNPJ alfanumérico da Receita Federal),
+acompanhada da coluna `person_type` (`char(1)`, `'F'`/`'J'`, com `CHECK`) que diz qual
+regra de validação se aplica. No domínio, o par é representado pelo enum `PersonType`
+(`NaturalPerson`/`LegalPerson`) e pelo value object `Document`, com identificadores em
+inglês conforme o Princípio I — `F`/`J` são valores de dado, não identificadores. A
+unicidade do documento é global aos dois tipos, garantida por índice único sobre a coluna
+normalizada (ver [research.md](./research.md) seções 5 e 6). A busca única aplica o texto
+digitado ao nome e ao documento ao mesmo tempo, por correspondência parcial, apoiada em
+índices GIN de trigrama (`pg_trgm`, seção 1.2).
+
+O endereço é confirmado
 pelo CEP no ViaCEP (logradouro, bairro, município, UF) e o código IBGE do município é
 obtido sempre da API de localidades do IBGE, ignorando o campo `ibge` do ViaCEP; ambas as
 integrações têm timeout de 5s e, se qualquer parte da confirmação falhar — inclusive a
@@ -43,7 +57,8 @@ Entity Framework Core 10 com `Npgsql.EntityFrameworkCore.PostgreSQL` (Infrastruc
 
 **Storage**: PostgreSQL 18, já configurado em `docker-compose.yml` na raiz do
 repositório (porta `5433` no host, credenciais em `.env`/`.env.example`). Nenhum
-`docker-compose` adicional é criado — ver [research.md](./research.md) seção 1.
+`docker-compose` adicional é criado — ver [research.md](./research.md) seção 1. Extensões
+`unaccent` e `pg_trgm` habilitadas por migration (seções 1.1 e 1.2).
 
 **Testing**: xUnit (asserções nativas, sem FluentAssertions — Princípio IV);
 Testcontainers (`Testcontainers.PostgreSql`, imagem `postgres:18`) para testes de
@@ -64,7 +79,13 @@ Infrastructure) definidas pela Constituição.
 cadastrados (SC-004); confirmação do endereço a partir do CEP em menos de 2s em 95% das
 vezes (SC-005); suportar 100 usuários simultâneos sem degradação perceptível (SC-010).
 
-**Constraints**: timeout de 5s para considerar ViaCEP/IBGE indisponíveis (FR-038,
+**Constraints**: documento (CPF/CNPJ) gravado em coluna única `varchar(14)` normalizada
+(sem pontuação, maiúsculas), com índice único global aos dois tipos de pessoa (FR-004,
+FR-004a); CNPJ aceito nos formatos numérico e alfanumérico, com dígitos verificadores
+sempre numéricos (FR-003a); CPF recusado se contiver letras (FR-003b); `person_type`
+restrito a `'F'`/`'J'` por `CHECK`, com pessoa física pré-selecionada na tela (FR-001a);
+busca única por correspondência parcial em nome **ou** documento, sem detecção de tipo
+(FR-042, FR-042a, FR-043); timeout de 5s para considerar ViaCEP/IBGE indisponíveis (FR-038,
 esclarecido na spec); cada endereço é validado na inclusão pela tela, via lookup de CEP, e
 não entra na lista se reprovado (FR-040a); a Web envia apenas endereços já validados
 (FR-040b); a Api revalida todos os endereços no `POST` como fonte da verdade e recusa o
@@ -74,12 +95,13 @@ gravado sem o código IBGE do município (FR-032); o código IBGE nunca trafega 
 da Api nem aparece na interface (FR-032, FR-032a); datas de auditoria armazenadas e
 trafegadas em UTC, exibidas em `America/Sao_Paulo` no formato `dd/MM/yyyy HH:mm:ss`
 (FR-048a); paginação padrão de 20 itens por página (FR-041); limites de tamanho de campo
-(nome 200, e-mail 254, logradouro/complemento/bairro 100, número do endereço 10 — FR-008,
-FR-008a).
+(nome 200, e-mail 254, documento 14, logradouro/complemento/bairro 100, número do endereço
+10 — FR-008, FR-008a).
 
-**Scale/Scope**: 4 histórias de usuário, 56 requisitos funcionais, 4 entidades
-(`Customer`, `Address`, `Phone`, `PhoneMessagingApp` — ver
-[data-model.md](./data-model.md)), 2 integrações externas (ViaCEP, IBGE), sem autenticação
+**Scale/Scope**: 4 histórias de usuário, 63 requisitos funcionais, 11 critérios de sucesso,
+4 entidades (`Customer`, `Address`, `Phone`, `PhoneMessagingApp`), 2 value objects
+(`Document`, `Email`) e 2 enums (`PersonType`, `MessagingApp`) — ver
+[data-model.md](./data-model.md); 2 integrações externas (ViaCEP, IBGE), sem autenticação
 (fora de escopo desta feature).
 
 ## Constitution Check
@@ -90,8 +112,8 @@ FR-008a).
 
 | Princípio | Avaliação |
 |---|---|
-| I. Idioma e Convenções | Specs, plano e pesquisa em pt-BR. No código, identificadores em inglês: classes (`Customer`, `Address`, `Phone`, `PhoneMessagingApp`), propriedades (`FullName`, `ZipCode`), segmentos de namespace (`Customers`, `Addresses`, `Phones`, `Persistence`), colunas (`full_name`) e rotas/campos JSON da Api. O prefixo `CadastroCliente` dos projetos é mantido como nome próprio do produto. Comentários `///` em pt-BR. Sem violação. |
-| II. Arquitetura em Camadas | Plano usa exatamente Domain, Application, Infrastructure, Api, Web, com Web consumindo somente a Api via HTTP e sem regra de negócio na Web nem nos controllers da Api (orquestração HTTP apenas). Sem violação. |
+| I. Idioma e Convenções | Specs, plano e pesquisa em pt-BR. No código, identificadores em inglês: classes (`Customer`, `Address`, `Phone`, `PhoneMessagingApp`), value objects (`Document`, `Email`), enums e seus membros (`PersonType.NaturalPerson`, `PersonType.LegalPerson`), propriedades (`Name`, `Document`, `PersonType`, `BirthOrFoundationDate`, `ZipCode`), segmentos de namespace (`Customers`, `Addresses`, `Phones`, `Persistence`), colunas (`name`, `document`, `person_type`) e rotas/campos JSON da Api. Os literais `'F'`/`'J'` gravados em `person_type` são valores de dado fixados pela spec, não identificadores — a propriedade, o enum e a coluna permanecem em inglês. O prefixo `CadastroCliente` dos projetos é mantido como nome próprio do produto. Comentários `///` em pt-BR. Sem violação. |
+| II. Arquitetura em Camadas | Plano usa exatamente Domain, Application, Infrastructure, Api, Web, com Web consumindo somente a Api via HTTP e sem regra de negócio na Web nem nos controllers da Api (orquestração HTTP apenas). A troca de rótulos por tipo de pessoa na Web é apresentação; a regra "qual documento o tipo exige" fica no value object `Document`, no Domain ([research.md](./research.md) seção 11). Sem violação. |
 | III. Qualidade de Código (SOLID/Clean Code) | Será verificado na implementação/tasks; nenhuma decisão de plano colide com o princípio. |
 | IV. Testes Automatizados | xUnit, Testcontainers com Postgres real, proibição de EF InMemory e de FluentAssertions respeitadas no plano de testes (ver Technical Context e [research.md](./research.md) seção 7). Sem violação. |
 | V. Simplicidade e Escopo da Spec | Nenhum elemento do plano excede o que a spec descreve (sem autenticação, sem edição/exclusão, sem retry automático de CEP, sem cache de municípios). Sem violação. |
@@ -105,24 +127,40 @@ FR-008a).
 Os artefatos gerados foram conferidos contra os sete princípios:
 
 - **I**: [data-model.md](./data-model.md) traz a tabela de mapeamento pt-BR → identificadores
-  em inglês; o contrato expõe rotas e campos JSON em inglês espelhando os DTOs. ✅
-- **II**: o contrato não expõe nenhuma operação que exija decisão de negócio no cliente; a
-  única lógica atribuída à Web é conversão de fuso e formatação de data para exibição
-  ([research.md](./research.md) seção 10), que é apresentação, não regra. ✅
-- **III**: nada no design força classes grandes ou duplicação; a resolução
+  em inglês, inclusive para tipo de pessoa (`PersonType.NaturalPerson`/`LegalPerson`) e
+  documento (`Document`); o contrato expõe rotas e campos JSON em inglês (`personType`,
+  `name`, `document`, `birthOrFoundationDate`) espelhando os DTOs. Os únicos valores em
+  português remanescentes são os dados `'F'`/`'J'` da coluna `person_type`, exigidos pela
+  spec. ✅
+- **II**: o contrato não expõe nenhuma operação que exija decisão de negócio no cliente; as
+  únicas lógicas atribuídas à Web são a conversão de fuso/formatação de data para exibição
+  ([research.md](./research.md) seção 10) e a troca dos rótulos de nome, documento e data
+  conforme o tipo de pessoa (seção 11) — ambas apresentação, não regra. A validação do
+  documento por tipo permanece no servidor, e a Web apenas reflete o `422` com a chave
+  `document`. ✅
+- **III**: nada no design força classes grandes ou duplicação. A decisão "qual regra de
+  documento se aplica" está encapsulada em um único value object `Document`, e não
+  espalhada em condicionais por Application, Api e Web; a conta de dígitos verificadores do
+  CNPJ é uma só, servindo aos formatos numérico e alfanumérico (seção 5.1). A resolução
   CEP → município/UF → código IBGE fica em um único caso de uso de Application reutilizado
   nos dois momentos de validação: o lookup de CEP, que autoriza a inclusão do endereço na
   tela (FR-040a), e a revalidação de todos os endereços no `POST` (FR-040c). Nenhuma regra
-  de validação de endereço é reimplementada na Web. ✅
+  de validação de endereço nem de documento é reimplementada na Web. ✅
 - **IV**: [quickstart.md](./quickstart.md) documenta a execução dos testes com
   Testcontainers e `FakeTimeProvider`; nenhuma regra de negócio do design depende de
-  infraestrutura não testável. ✅
-- **V**: o design não acrescentou nada além da spec. A única capacidade implementada sem
+  infraestrutura não testável. A validação de documento é determinística e sem dependência
+  externa, atendida por um conjunto de teste com CPF e CNPJ — numéricos e alfanuméricos,
+  válidos e inválidos — conforme SC-006a. ✅
+- **V**: o design não acrescentou nada além da spec; os índices de trigrama são um meio de
+  atender SC-004 com a busca parcial exigida por FR-042/FR-043, não uma funcionalidade
+  nova. A única capacidade implementada sem
   fluxo de UI correspondente é o método de domínio que atualiza `UpdatedAt`, exigido pelo
   Princípio VII e por FR-010a, ainda que nos fluxos desta feature ele nunca seja acionado
   (ver "Nota de escopo" abaixo). ✅
 - **VI**: todos os caminhos de erro do contrato mapeiam para ProblemDetails, com a distinção
-  explícita entre dado inválido (422) e fonte oficial indisponível (503). Os erros de
+  explícita entre dado inválido (422), documento já cadastrado (409) e fonte oficial
+  indisponível (503). A violação do índice único de `document` é traduzida em Application
+  para um resultado de negócio, sem vazar a exceção do provider. Os erros de
   endereço são indexados (`addresses[i]`) tanto na inclusão quanto na revalidação do
   salvamento, para que o usuário saiba qual endereço falhou (FR-040a, FR-040c). ✅
 - **VII**: conferido no data-model (campos apenas na raiz, `UpdatedAt` anulável, UTC) e no
@@ -160,7 +198,8 @@ CadastroClienteSDD.sln
 
 src/
 ├── CadastroCliente.Domain/
-│   ├── Customers/           # Customer (raiz do agregado, auditoria), value objects Cpf e Email
+│   ├── Customers/           # Customer (raiz do agregado, auditoria), enum PersonType,
+│   │                        # value objects Document (CPF/CNPJ, valida por tipo) e Email
 │   ├── Addresses/           # Address (sem auditoria própria)
 │   └── Phones/              # Phone, PhoneMessagingApp (sem auditoria própria)
 ├── CadastroCliente.Application/
@@ -179,7 +218,8 @@ src/
     └── Services/            # cliente HTTP tipado da Web API
 
 tests/
-├── CadastroCliente.Domain.Tests/          # regras de negócio (Cpf, agregado Customer, auditoria)
+├── CadastroCliente.Domain.Tests/          # regras de negócio (Document: CPF e CNPJ numérico/
+│                                          # alfanumérico; agregado Customer; auditoria)
 ├── CadastroCliente.Application.Tests/     # casos de uso (fakes de repositório/HTTP, FakeTimeProvider)
 ├── CadastroCliente.Infrastructure.Tests/  # EF Core + Testcontainers (Postgres real)
 └── CadastroCliente.Api.Tests/             # contrato/integração via WebApplicationFactory
