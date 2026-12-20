@@ -100,11 +100,11 @@ Premissas).
 | `Id` | Guid | sim (gerado pelo sistema) | único |
 | `CustomerId` | Guid | sim | FK para `Customer` |
 | `ZipCode` | string (8 dígitos, normalizado) | sim | formato validado localmente antes de consultar o ViaCEP (FR-039); deve existir na fonte oficial (FR-034) |
-| `Street` | string(100) | sim | preenchido a partir do retorno do ViaCEP para conferência (FR-037) |
+| `Street` | string(100) | sim | preenchido a partir do retorno do ViaCEP para conferência (FR-037); quando a fonte oficial o devolver **vazio** (CEP geral de localidade), é apresentado em branco e **editável** para preenchimento manual, permanecendo obrigatório (FR-037b) |
 | `Number` | string(10) | condicional | obrigatório exceto quando `HasNoNumber = true` (FR-033) |
 | `HasNoNumber` | bool | sim (padrão `false`) | indica que o imóvel não possui número |
 | `Complement` | string(100) | não | único campo opcional do endereço (FR-032) |
-| `District` | string(100) | sim | preenchido a partir do ViaCEP para conferência |
+| `District` | string(100) | sim | preenchido a partir do ViaCEP para conferência (FR-037); mesma regra de `Street` quando devolvido vazio: em branco, editável e ainda obrigatório (FR-037b) |
 | `City` | string(100) | sim | preenchido exclusivamente a partir do CEP confirmado e exibido somente para leitura — não editável pelo usuário (FR-037a); deve existir na fonte do IBGE (FR-035); deve coincidir com o retorno do ViaCEP para o CEP na revalidação do salvamento (FR-036) |
 | `State` | string(2) | sim | mesma origem e mesmas regras de validação/divergência acima |
 | `CityIbgeCode` | string(7) | sim | **dado interno**: obtido sempre da API de localidades do IBGE a partir do município/UF confirmados (FR-032a); o campo `ibge` do ViaCEP é ignorado; nunca informado pelo usuário, nunca devolvido pela Api e nunca exibido na interface (FR-032); se não puder ser obtido, o cadastro é recusado como indisponibilidade da fonte oficial (FR-038) |
@@ -116,6 +116,14 @@ Api com chave de erro `422` indexada (`addresses[i].street`, `addresses[i].compl
 `addresses[i].district`, `addresses[i].number` — ver
 [contracts/clientes-api.md](./contracts/clientes-api.md)) e o comprimento da coluna. A
 validação na borda é a que vale para requisições que não venham da tela (Princípio VI).
+
+**Origem de `Street` e `District` × `City` e `State`**: os quatro são preenchidos a partir do
+CEP, mas com regras de edição diferentes. `City` e `State` são sempre somente leitura e
+nunca editáveis (FR-037a). `Street` e `District` são somente para conferência quando a fonte
+oficial os devolve preenchidos e **editáveis** quando os devolve vazios (FR-037b) — por isso
+não são tratados como estritamente derivados do CEP, e por isso as chaves `422`
+`addresses[i].street` / `addresses[i].district` cobrem também o valor ausente/vazio. Ver
+[research.md](./research.md) seção 2.1.
 
 Sem campos de auditoria próprios (Princípio VII, FR-010a).
 

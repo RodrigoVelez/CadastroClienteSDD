@@ -15,7 +15,8 @@ principal quando não vazia. Inclui consulta paginada com busca única por trech
 do documento e modal de auditoria do cliente.
 
 Abordagem técnica: solução .NET 10 em camadas (Domain, Application, Infrastructure, Api,
-Web/Blazor) conforme a Constituição, persistindo em PostgreSQL 18 (via
+Web) conforme a Constituição, com a Web como **Blazor Web App em modo Interactive Server**
+([research.md](./research.md) seção 8.1), persistindo em PostgreSQL 18 (via
 `docker-compose.yml` já existente na raiz) através de EF Core 10.
 
 CPF e CNPJ ocupam uma **única coluna** `document` (`varchar(14)`, dimensionada pelo maior
@@ -33,7 +34,10 @@ O endereço é confirmado
 pelo CEP no ViaCEP (logradouro, bairro, município, UF) e o código IBGE do município é
 obtido sempre da API de localidades do IBGE, ignorando o campo `ibge` do ViaCEP; ambas as
 integrações têm timeout de 5s e, se qualquer parte da confirmação falhar — inclusive a
-obtenção do código IBGE —, o endereço é recusado sem gravar nada.
+obtenção do código IBGE —, o endereço é recusado sem gravar nada. Quando a fonte oficial
+devolve logradouro e/ou bairro vazios (CEP geral de localidade), o endereço **não** é
+recusado: esses campos passam a ser editáveis na tela e preenchidos pelo usuário, seguindo
+obrigatórios, enquanto município e UF continuam somente leitura (FR-037b).
 
 A validação do endereço acontece em dois momentos (FR-040a/b/c): na tela, cada endereço é
 validado **no momento da inclusão na lista**, pelo endpoint de lookup de CEP — endereço
@@ -50,10 +54,14 @@ espelha a sinalização visual e formata as datas para exibição.
 
 **Language/Version**: C# 14 sobre .NET 10 (conforme Constituição — Stack Tecnológica).
 
-**Primary Dependencies**: ASP.NET Core Web API (Api), Blazor sobre .NET 10 (Web),
-Entity Framework Core 10 com `Npgsql.EntityFrameworkCore.PostgreSQL` (Infrastructure),
-`HttpClient` nomeado para ViaCEP e para a API de localidades do IBGE, `TimeProvider`
-(abstração de tempo nativa do .NET) para os campos de auditoria.
+**Primary Dependencies**: ASP.NET Core Web API (Api); **Blazor Web App sobre .NET 10 com
+modo de renderização Interactive Server** (`InteractiveServer` como modo global, sem projeto
+`.Client` e sem payload WebAssembly) na Web — decisão registrada em
+[research.md](./research.md) seção 8.1; Entity Framework Core 10 com
+`Npgsql.EntityFrameworkCore.PostgreSQL` (Infrastructure), `HttpClient` tipado
+(`IHttpClientFactory`) para o consumo da Api pela Web e para ViaCEP e a API de localidades
+do IBGE na Infrastructure, `TimeProvider` (abstração de tempo nativa do .NET) para os campos
+de auditoria.
 
 **Storage**: PostgreSQL 18, já configurado em `docker-compose.yml` na raiz do
 repositório (porta `5433` no host, credenciais em `.env`/`.env.example`). Nenhum
@@ -69,11 +77,17 @@ Api; `HttpMessageHandler` fake para isolar ViaCEP/IBGE nos testes (ver
 forma determinística (seção 9).
 
 **Target Platform**: Api como serviço ASP.NET Core (Linux/Docker ou execução local);
-Web como aplicação Blazor consumindo a Api via HTTP.
+Web como aplicação Blazor Web App em Interactive Server, também hospedada como serviço
+ASP.NET Core, consumindo a Api via HTTP a partir do servidor da Web — o navegador nunca
+chama a Api diretamente, de modo que CORS não é necessário.
 
 **Project Type**: Web application — dois projetos executáveis (.NET): `Api` (backend) e
-`Web` (Blazor, frontend), ambos sobre as camadas internas (Domain, Application,
-Infrastructure) definidas pela Constituição.
+`Web` (Blazor Web App, renderização Interactive Server), ambos sobre as camadas internas
+(Domain, Application, Infrastructure) definidas pela Constituição. A Web não tem projeto
+`.Client`: toda a interatividade é servida pelo circuito SignalR do Interactive Server
+(ver [research.md](./research.md) seção 8.1), o que mantém a conversão de fuso de FR-048a no
+servidor .NET (sem dependência de ICU/tzdata no navegador) e o interop de
+`<dialog>`/`showModal()` de FR-048b sobre um canal já estabelecido.
 
 **Performance Goals**: 95% das listagens/buscas em menos de 1s com 10.000 clientes
 cadastrados (SC-004); confirmação do endereço a partir do CEP em menos de 2s em 95% das
@@ -101,9 +115,16 @@ Api com chave de erro `422` própria, inclusive os de logradouro, bairro e compl
 (Princípio VI — ver [contracts/clientes-api.md](./contracts/clientes-api.md)); município e
 UF preenchidos exclusivamente pelo CEP confirmado e exibidos em modo somente leitura, sem
 edição pelo usuário (FR-037a) — por isso o lookup de CEP não recebe município/UF por query
-param e a divergência de FR-036 só é verificável na revalidação do `POST`.
+param e a divergência de FR-036 só é verificável na revalidação do `POST`; logradouro e
+bairro devolvidos **vazios** pela fonte oficial (CEP geral de localidade) não invalidam o
+endereço: o lookup responde `200` com os campos vazios e a tela os apresenta **editáveis e
+em branco** para preenchimento manual, mantida a obrigatoriedade na inclusão e no `POST`
+(FR-037b — ver [research.md](./research.md) seção 2.1); listagem ordenada por
+`lower(unaccent(name))`, com desempate por `id`, de modo que a ordem não dependa da
+collation do banco (FR-041a, seção 1.1).
 
-**Scale/Scope**: 4 histórias de usuário, 62 requisitos funcionais, 11 critérios de sucesso,
+**Scale/Scope**: 4 histórias de usuário, 65 requisitos funcionais (FR-001 a FR-048b,
+contando os identificadores sufixados), 11 critérios de sucesso,
 4 entidades (`Customer`, `Address`, `Phone`, `PhoneMessagingApp`), 2 value objects
 (`Document`, `Email`) e 2 enums (`PersonType`, `MessagingApp`) — ver
 [data-model.md](./data-model.md); 2 integrações externas (ViaCEP, IBGE), sem autenticação
@@ -118,7 +139,7 @@ param e a divergência de FR-036 só é verificável na revalidação do `POST`.
 | Princípio | Avaliação |
 |---|---|
 | I. Idioma e Convenções | Specs, plano e pesquisa em pt-BR. No código, identificadores em inglês: classes (`Customer`, `Address`, `Phone`, `PhoneMessagingApp`), value objects (`Document`, `Email`), enums e seus membros (`PersonType.NaturalPerson`, `PersonType.LegalPerson`), propriedades (`Name`, `Document`, `PersonType`, `BirthOrFoundationDate`, `ZipCode`), segmentos de namespace (`Customers`, `Addresses`, `Phones`, `Persistence`), colunas (`name`, `document`, `person_type`) e rotas/campos JSON da Api. Os literais `'F'`/`'J'` gravados em `person_type` são valores de dado fixados pela spec, não identificadores — a propriedade, o enum e a coluna permanecem em inglês. O prefixo `CadastroCliente` dos projetos é mantido como nome próprio do produto. Comentários `///` em pt-BR. Sem violação. |
-| II. Arquitetura em Camadas | Plano usa exatamente Domain, Application, Infrastructure, Api, Web, com Web consumindo somente a Api via HTTP e sem regra de negócio na Web nem nos controllers da Api (orquestração HTTP apenas). A troca de rótulos por tipo de pessoa na Web é apresentação; a regra "qual documento o tipo exige" fica no value object `Document`, no Domain ([research.md](./research.md) seção 11). Sem violação. |
+| II. Arquitetura em Camadas | Plano usa exatamente Domain, Application, Infrastructure, Api, Web, com Web consumindo somente a Api via HTTP e sem regra de negócio na Web nem nos controllers da Api (orquestração HTTP apenas). A escolha de Interactive Server (seção 8.1) não altera a direção de dependência: a Web continua falando apenas HTTP com a Api, agora a partir do seu próprio servidor. A troca de rótulos por tipo de pessoa na Web é apresentação; a regra "qual documento o tipo exige" fica no value object `Document`, no Domain ([research.md](./research.md) seção 11). As verificações que a tela faz **antes** de chamar a Api — limites de digitação (FR-008a), formato do CEP (FR-039) e exigência de número quando "não possui número" não está marcado (FR-033) — são espelho antecipado de regras já impostas pela Api, não regras próprias: ver a "Nota de espelho antecipado" abaixo. Sem violação. |
 | III. Qualidade de Código (SOLID/Clean Code) | Será verificado na implementação/tasks; nenhuma decisão de plano colide com o princípio. |
 | IV. Testes Automatizados | xUnit, Testcontainers com Postgres real, proibição de EF InMemory e de FluentAssertions respeitadas no plano de testes (ver Technical Context e [research.md](./research.md) seção 7). Sem violação. |
 | V. Simplicidade e Escopo da Spec | Nenhum elemento do plano excede o que a spec descreve (sem autenticação, sem edição/exclusão, sem retry automático de CEP, sem cache de municípios). Sem violação. |
@@ -142,7 +163,10 @@ Os artefatos gerados foram conferidos contra os sete princípios:
   ([research.md](./research.md) seção 10) e a troca dos rótulos de nome, documento e data
   conforme o tipo de pessoa (seção 11) — ambas apresentação, não regra. A validação do
   documento por tipo permanece no servidor, e a Web apenas reflete o `422` com a chave
-  `document`. ✅
+  `document`. A decisão de editabilidade de logradouro/bairro no CEP geral (seção 2.1)
+  também não é regra na Web: ela deriva do valor vazio devolvido pelo servidor, e a
+  obrigatoriedade continua sendo imposta pela Api. As verificações que a tela faz antes de
+  chamar a Api estão cobertas pela nota abaixo. ✅
 - **III**: nada no design força classes grandes ou duplicação. A decisão "qual regra de
   documento se aplica" está encapsulada em um único value object `Document`, e não
   espalhada em condicionais por Application, Api e Web; a conta de dígitos verificadores do
@@ -177,6 +201,32 @@ Os artefatos gerados foram conferidos contra os sete princípios:
 
 **Resultado pós-design**: nenhuma violação identificada. Seção "Complexity Tracking" não é
 necessária.
+
+**Nota de espelho antecipado (Princípio II)**: três verificações acontecem na tela **sem
+que nenhuma resposta da Api as autorize naquele instante**, e ficam aqui registradas como
+feedback de experiência explicitamente permitido pelo Princípio II ("feedback visual na Web
+DEVE apenas espelhar, de forma declarativa, as regras e mensagens já impostas pela Web API
+[...] tratado como validação de experiência do usuário (feedback antecipado)"):
+
+| Verificação na tela | Regra autoritativa espelhada | Requisito |
+|---|---|---|
+| Exigência do número do endereço na **inclusão** na lista, exceto quando "não possui número" está marcado | regra equivalente no `POST /api/customers`, que recusa com `422 addresses[i].number` | FR-033 (US4, cenário 8) |
+| Limitação de digitação (`maxlength`) nos campos de texto | validação de limite na borda da Api, com chave `422` por campo | FR-008, FR-008a |
+| Validação do formato do CEP antes de consultar a fonte oficial | `422` do lookup de CEP para formato inválido | FR-039 |
+
+O caso do **número do endereço** é o mais explícito dos três porque o endpoint de lookup de
+CEP (`GET /api/addresses/zip-code/{zipCode}`) não recebe `number` nem `hasNoNumber` — a
+rota tem o CEP como única entrada (ver [contracts/clientes-api.md](./contracts/clientes-api.md)).
+Nenhuma resposta da Api, portanto, autoriza ou recusa a inclusão do endereço por falta de
+número: essa decisão é tomada localmente pela Web. Isso é admissível porque a regra **não é
+nova nem diferente** — é a mesma regra que a Api aplica no `POST`, apenas antecipada ao
+momento da inclusão para que o usuário corrija o erro na hora, em vez de descobri-lo ao
+salvar. A tela não flexibiliza nem redefine nada: um endereço sem número e sem a marcação
+"não possui número" seria recusado pela Api de qualquer forma, e a Api continua recusando-o
+caso chegue por outro caminho (requisição direta, fora da tela). Acrescentar `number` e
+`hasNoNumber` ao lookup de CEP foi considerado e rejeitado: transformaria um endpoint de
+consulta de CEP em um validador de endereço completo, sem ganho de garantia — a garantia
+já está no `POST`, que é a fonte da verdade (FR-040c).
 
 **Nota de escopo (Princípio V × Princípio VII)**: a spec declara que, nos fluxos desta
 feature, `UpdatedAt` permanece sempre nulo, pois editar/excluir está fora de escopo. O
@@ -220,9 +270,12 @@ src/
 │   └── ExternalServices/    # clientes HTTP para ViaCEP e IBGE
 ├── CadastroCliente.Api/
 │   └── Controllers/         # CustomersController, AddressesController (orquestração HTTP)
-└── CadastroCliente.Web/
-    ├── Pages/               # cadastro, consulta e detalhe do cliente
-    ├── Components/          # modal de auditoria (<dialog>), campos com sinalização de erro
+└── CadastroCliente.Web/     # Blazor Web App, modo global InteractiveServer (sem .Client)
+    ├── Components/
+    │   ├── Pages/           # cadastro, consulta e detalhe do cliente
+    │   └── Shared/          # modal de auditoria (<dialog> + interop JS mínimo),
+    │                        # campos com sinalização de erro
+    ├── wwwroot/             # módulo JS do <dialog> (showModal/close)
     └── Services/            # cliente HTTP tipado da Web API
 
 tests/
@@ -233,9 +286,11 @@ tests/
 └── CadastroCliente.Api.Tests/             # contrato/integração via WebApplicationFactory
 ```
 
-**Structure Decision**: aplicação web com dois executáveis .NET (Api e Web/Blazor) sobre
-três camadas internas compartilhadas (Domain, Application, Infrastructure), em
-`src/`, conforme Princípio II da Constituição. Testes espelham a mesma divisão em
+**Structure Decision**: aplicação web com dois executáveis .NET (Api e Web/Blazor Web App em
+Interactive Server) sobre três camadas internas compartilhadas (Domain, Application,
+Infrastructure), em `src/`, conforme Princípio II da Constituição. São **dois** executáveis,
+e não três: o modo Interactive Server dispensa o projeto `.Client` que o modo WebAssembly ou
+Auto exigiria (ver [research.md](./research.md) seção 8.1). Testes espelham a mesma divisão em
 `tests/`, um projeto por camada relevante, conforme Princípio IV. Segmentos de namespace em
 inglês, conforme Princípio I.
 

@@ -31,9 +31,21 @@ ambiente local.
 infraestrutura adicional, e permite fazer a comparação diretamente no banco, evitando
 trazer todos os registros para a aplicação para normalizar em memória.
 
+A mesma expressão `lower(unaccent(name))` é usada como **chave de ordenação** da listagem
+(FR-041a): `ORDER BY lower(unaccent(name))`, tanto na listagem completa quanto na listagem
+de resultados de busca. Isso torna a ordem independente da collation configurada no banco —
+"Ávila", "avila" e "AVILA" comparam como o mesmo valor e ocupam posições adjacentes. Para
+que a ordem seja determinística entre execuções quando a chave empata, o `Id` do cliente é
+usado como critério de desempate (`ORDER BY lower(unaccent(name)), id`), necessário também
+para que a paginação não repita nem pule registros entre páginas.
+
 **Alternativas consideradas**: normalizar em memória na aplicação → rejeitado, não
 escala para 10.000+ registros dentro do orçamento de 1s; usar `citext` ou `ILIKE` puro →
-resolve case-insensitive mas não acentuação, insuficiente sozinho.
+resolve case-insensitive mas não acentuação, insuficiente sozinho. Para a ordenação:
+depender da collation do banco (`ORDER BY name`) → rejeitado por FR-041a, que exige
+resultado independente de configuração do banco; `COLLATE "pt-BR-x-icu"` → rejeitado, seria
+outra dependência de configuração do servidor, e não a normalização explícita que a spec
+pede.
 
 ### 1.2 Extensão `pg_trgm` para correspondência parcial de nome e documento
 
@@ -78,6 +90,55 @@ adequado ao escopo de uma aplicação de estudo.
 rejeitada, exige contrato comercial e credenciais, fora de escopo; BrasilAPI (agrega
 múltiplas fontes de CEP) → viável tecnicamente, mas o ViaCEP é citado de forma mais
 direta como espelho da base dos Correios e é suficiente para o objetivo da spec.
+
+### 2.1 CEP geral de localidade: logradouro e bairro vazios (FR-037b)
+
+**Decisão**: o lookup de CEP (`GET /api/addresses/zip-code/{zipCode}`) devolve `street` e
+`district` **exatamente como o ViaCEP os retornou**, inclusive como string vazia — o caso do
+CEP geral de localidade, em que o CEP cobre o município inteiro e não um logradouro
+específico. Um campo vazio **não** torna o endereço inválido nesse endpoint: a resposta
+continua sendo `200`, pois o CEP existe e o município/UF foram confirmados no IBGE. A Web
+distingue os dois casos pelo valor recebido:
+
+| Valor devolvido pelo lookup | Tratamento na tela |
+|---|---|
+| `street`/`district` preenchidos | campo exibido **somente para conferência** (FR-037) |
+| `street`/`district` vazios | campo exibido **em branco e editável**, para preenchimento manual (FR-037b) |
+
+`city` e `state` **nunca** entram nessa regra: são sempre somente leitura (FR-037a),
+independentemente de logradouro e bairro virem vazios.
+
+**Decisão de desenho derivada da redação da spec**: quando a fonte oficial devolve
+logradouro/bairro **preenchidos**, a spec diz que eles "permanecem apenas para conferência,
+conforme FR-037" (FR-037b). Este plano lê "apenas para conferência" como **somente leitura**
+nesse caso, de modo que o campo é editável exclusivamente quando vem vazio. A alternativa —
+mantê-los sempre editáveis, com o caso vazio apenas começando em branco — seria compatível
+com a letra de FR-037a (que restringe a não-editabilidade a município e UF), mas tornaria
+"conferência" indistinguível de "preenchimento livre" e abriria a possibilidade de o
+logradouro gravado divergir do CEP sem que nenhuma revalidação o apure (FR-036 compara
+apenas município e UF). Se o comportamento desejado for o oposto, basta inverter esta linha —
+nada mais no desenho depende dela.
+
+A obrigatoriedade de `Street` e `District` permanece intacta (FR-032): a inclusão do
+endereço na lista é recusada enquanto o campo estiver vazio, com o campo sinalizado em
+vermelho — e, no `POST`, a chave `422` correspondente (`addresses[i].street` /
+`addresses[i].district`) cobre o valor ausente/vazio, como já previsto no contrato. Ou seja,
+o CEP geral muda **de onde vem** o valor, não se ele é exigido.
+
+**Racional**: recusar o CEP geral de localidade excluiria do cadastro endereços
+legitimamente existentes em municípios pequenos, que possuem um único CEP. Deixar a decisão
+"editável ou somente leitura" a cargo do valor devolvido pelo servidor evita que a Web
+precise conhecer a regra de negócio: ela apenas reflete o dado recebido (Princípio II). A
+obrigatoriedade continua sendo imposta pela Api no `POST`, que é a fonte da verdade.
+
+**Alternativas consideradas**:
+- Recusar o endereço quando o ViaCEP devolver logradouro/bairro vazios → rejeitado pelo
+  esclarecimento da spec (sessão 2026-12-20, FR-037b).
+- Tornar `Street`/`District` opcionais quando o CEP for geral → rejeitado; exigiria a Api
+  manter o conceito de "CEP geral" como regra condicional de obrigatoriedade e a Web
+  reproduzi-la, quando o requisito é simplesmente que o usuário preencha.
+- Um sinalizador `isGeneralZipCode` na resposta do lookup → rejeitado por YAGNI; a string
+  vazia já carrega a informação sem acrescentar campo ao contrato.
 
 ## 3. Validação de município/UF (IBGE)
 
@@ -310,6 +371,49 @@ classes, propriedades e colunas do banco são em inglês (`Customers`, `Customer
 vocabulário de negócio em pt-BR das specs e os identificadores em inglês está em
 [data-model.md](./data-model.md).
 
+### 8.1 Modelo de hospedagem e renderização da Web (Blazor)
+
+**Decisão**: o projeto `CadastroCliente.Web` é um **Blazor Web App** (template
+`blazor` do .NET 10) com **modo de renderização Interactive Server** (`InteractiveServer`)
+como modo global da aplicação. Não há projeto `.Client`, não há payload WebAssembly e não
+se usa o modo `InteractiveAuto`. O `Program.cs` registra
+`AddRazorComponents().AddInteractiveServerComponents()` e
+`MapRazorComponents<App>().AddInteractiveServerRenderMode()`; o consumo da Web API continua
+sendo feito por `HttpClient` tipado registrado via `IHttpClientFactory` no servidor da Web
+(Princípio II: a Web fala exclusivamente HTTP com a Api).
+
+**Racional**:
+
+1. **Fuso horário (FR-048a)**: a conversão para `America/Sao_Paulo` (seção 10) depende de
+   dados de fuso horário IANA. Em Interactive Server, o código roda no servidor .NET, onde
+   `TimeZoneInfo.FindSystemTimeZoneById("America/Sao_Paulo")` resolve contra a base de fusos
+   do sistema operacional sem configuração adicional. Em WebAssembly seria preciso garantir
+   ICU/tzdata no navegador (ou desabilitar o enxugamento de globalização), acrescentando uma
+   preocupação de build para atender um requisito de uma única modal.
+2. **Modal de auditoria (FR-048b)**: a abertura do `<dialog>` por `showModal()` exige um
+   pequeno interop JS em qualquer modelo. Em Interactive Server esse interop trafega pelo
+   circuito SignalR já existente, sem nada a configurar; a latência é irrelevante para a
+   abertura de uma modal acionada por clique.
+3. **Simplicidade (Princípio V)**: um único projeto executável para a Web, sem build de
+   WebAssembly, sem duplicação de DTOs em projeto compartilhado e sem a necessidade de
+   expor CORS na Api — o navegador nunca chama a Api diretamente.
+4. A aplicação é um cadastro interno com uso por poucos usuários simultâneos; o consumo de
+   memória por circuito e a dependência de conexão persistente, que são os custos do
+   Interactive Server, não são restrições relevantes nesta feature (SC-010 está fora da
+   verificação automatizada — ver spec).
+
+**Alternativas consideradas**:
+- **Interactive WebAssembly** → rejeitado: exigiria tratar globalização/tzdata no navegador
+  para FR-048a, CORS na Api, e um projeto `.Client` adicional com DTOs compartilhados —
+  custo desproporcional ao ganho para esta feature.
+- **InteractiveAuto** → rejeitado: combina os dois modelos e, portanto, os dois conjuntos de
+  restrições (inclusive a de globalização no navegador), sem benefício aqui.
+- **Blazor Server clássico (`.AddServerSideBlazor()`, modelo pré-.NET 8)** → rejeitado; o
+  Blazor Web App com `InteractiveServer` é a forma corrente do mesmo modelo no .NET 10.
+- **Renderização estática (SSR) sem interatividade** → rejeitado: o formulário de cadastro
+  depende de interatividade (inclusão/remoção de endereços e telefones na lista, troca de
+  rótulos por tipo de pessoa, bloqueio do botão salvar durante o envio).
+
 ## 9. Auditoria do agregado (Princípio VII, v2.0.0)
 
 **Decisão**: apenas `Customer` (raiz do agregado) possui `CreatedAt` (não nulo, imutável)
@@ -354,12 +458,24 @@ renderizar a modal, usando `TimeZoneInfo.FindSystemTimeZoneById("America/Sao_Pau
 identificador IANA, resolvido no Windows pelo suporte a IDs IANA do .NET. Quando
 `updatedAt` for nulo, a Web exibe `—`.
 
+Como a Web roda em **Interactive Server** (seção 8.1), essa conversão é executada no
+**servidor da Web**, sobre a base de fusos do sistema operacional: não há dependência de
+ICU/tzdata no navegador nem necessidade de configurar globalização no build. O componente
+pode, portanto, chamar `TimeZoneInfo` diretamente no `.razor`, sem interop e sem fallback
+de offset fixo — que seria necessário caso o modelo fosse WebAssembly.
+
 A modal é fechada por botão de fechar e pela tecla `Esc`; clique no backdrop não a fecha; o
 foco retorna ao elemento que a abriu. Implementada com o elemento nativo `<dialog>` aberto
 via `showModal()`, que já entrega fechamento por `Esc`, retorno de foco e bloqueio de
 interação com o fundo sem JavaScript próprio; o fechamento por clique fora **não** é
 comportamento nativo do `<dialog>`, portanto nada precisa ser desabilitado — basta não
 adicionar esse handler.
+
+`showModal()`/`close()` não têm equivalente em C#: são chamados por um interop JS mínimo
+(`IJSRuntime.InvokeVoidAsync`) a partir de um módulo JS do próprio componente. Em
+Interactive Server esse interop trafega pelo circuito SignalR já estabelecido — nenhuma
+configuração adicional é necessária, e a chamada ocorre em `OnAfterRenderAsync` ou no
+handler do clique, nunca durante a renderização estática inicial do componente.
 
 **Racional**: converter fuso e formatar é apresentação pura, não regra de negócio — cabe à
 Web (Princípio II), que não está decidindo nada, apenas renderizando o dado autoritativo da

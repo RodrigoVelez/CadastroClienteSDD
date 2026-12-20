@@ -185,8 +185,11 @@ Lista/busca clientes de forma paginada.
 ```
 Lista vazia (`items: []`) quando nenhum cliente corresponder, com `total: 0` — sem erro
 (FR-047, cenários 6 e 7 da História 2). Resultados ordenados alfabeticamente por
-`name` (FR-041). Página além da última devolve `items: []` com o `total` real (caso de
-borda da spec).
+`name` **ignorando acentuação e caixa** — a chave de ordenação é `lower(unaccent(name))`,
+com desempate por `id` para tornar a paginação estável (FR-041, FR-041a; ver
+[research.md](./../research.md) seção 1.1) —, de modo que a ordem não depende da collation
+do banco. Página além da última devolve `items: []` com o `total` real (caso de borda da
+spec).
 
 ## `GET /api/customers/{id}`
 
@@ -242,6 +245,14 @@ Não persiste nada: é validação, não gravação.
 ```json
 { "zipCode": "string", "street": "string", "district": "string", "city": "string", "state": "string" }
 ```
+
+`street` e `district` são devolvidos **exatamente como a fonte oficial os retornou**,
+inclusive como string **vazia** — situação própria do CEP geral de localidade. Campo vazio
+**não** altera o status da resposta (continua `200`, pois o CEP existe e o município/UF
+foram confirmados no IBGE) e **não** recusa o endereço: a tela apresenta o campo em branco e
+**editável**, para preenchimento manual, mantida a obrigatoriedade na inclusão e no `POST`
+(FR-037b — ver [research.md](./../research.md) seção 2.1). `city` e `state` não são
+afetados: permanecem sempre somente leitura (FR-037a).
 
 O código IBGE é resolvido também nesta consulta (de modo que a falha em obtê-lo impeça a
 inclusão, em vez de aparecer só no salvamento), mas **não** compõe a resposta. A resolução

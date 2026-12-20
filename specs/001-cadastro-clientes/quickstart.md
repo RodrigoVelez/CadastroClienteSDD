@@ -32,10 +32,19 @@ as extensões `unaccent` e `pg_trgm` (ver [data-model.md](./data-model.md)).
 
 ## Executar a Api e a Web
 
+Em **dois terminais separados** (ambos são serviços de longa duração):
+
 ```bash
 dotnet run --project src/CadastroCliente.Api
 dotnet run --project src/CadastroCliente.Web
 ```
+
+A Web é um **Blazor Web App em modo Interactive Server** (ver
+[research.md](./research.md) seção 8.1): a interatividade depende do circuito SignalR, então
+a página precisa estar com a conexão ativa para que os cenários manuais abaixo funcionem —
+se o rodapé indicar perda de conexão, recarregue a página. A Web chama a Api a partir do seu
+próprio servidor; a URL base da Api é configurada no `appsettings` da Web, e o navegador
+nunca chama a Api diretamente (não há CORS a configurar).
 
 ## Rodar os testes
 
@@ -82,11 +91,53 @@ determinística com `FakeTimeProvider` (seção 9).
 Ver contrato `POST /api/customers` em
 [contracts/clientes-api.md](./contracts/clientes-api.md).
 
+#### Limite de digitação dos campos do cliente (FR-008, FR-008a)
+
+Os passos 12 a 14 verificam o **lado da tela** do limite, que não tem teste automatizado —
+são o único caminho de verificação desse comportamento. O passo 15 verifica o lado da Api
+dos mesmos campos (o lado da Api dos campos de endereço e telefone está no passo 11 da
+História 4).
+
+12. No campo de nome, colar um texto de **250 caracteres** (ou segurar uma tecla até o campo
+    parar de aceitar). **Esperado**: o campo retém exatamente **200** caracteres e recusa a
+    digitação a partir daí, sem mensagem de erro — o limite impede a entrada, não sinaliza
+    (FR-008). Conferir o total colando o conteúdo em um contador de caracteres.
+13. Repetir no campo de e-mail com um texto de **300 caracteres**. **Esperado**: o campo
+    retém exatamente **254** caracteres (FR-008a).
+14. Conferir no inspetor do navegador que os campos de nome e e-mail declaram
+    `maxlength="200"` e `maxlength="254"`. **Esperado**: atributos presentes — é o mecanismo
+    que implementa os dois passos anteriores.
+15. Fora da tela (via `curl`/cliente HTTP), enviar um `POST /api/customers` com `name` acima
+    de 200 caracteres e, em outra tentativa, `email` acima de 254. **Esperado**: `422` com as
+    chaves `name` e `email` — o limite vale também na borda da Api, que não confia na
+    limitação de digitação da tela (FR-008, FR-008a, Princípio VI).
+
+#### Bloqueio do botão salvar durante o envio (FR-011)
+
+16. Com um formulário válido preenchido, acionar **salvar duas vezes seguidas, o mais rápido
+    possível** (dois cliques rápidos; repetir também com `Enter` pressionado duas vezes).
+    **Esperado**: o botão fica **desabilitado** a partir do primeiro acionamento e só volta a
+    aceitar clique quando a resposta chega; **apenas um** cliente é registrado (caso de borda
+    da spec, FR-011).
+17. Confirmar na tela de consulta que existe **um único** cliente com aquele documento e, na
+    aba de rede do navegador (ou no log da Api), que houve **uma única** requisição
+    `POST /api/customers`. **Esperado**: 1 cliente, 1 requisição. Caso a segunda requisição
+    tenha saído, o índice único do documento ainda garante um só cliente (o segundo recebe
+    `409`), mas o bloqueio do botão é o comportamento exigido aqui e estaria falhando.
+18. Para observar o bloqueio com folga, simular latência na Api (ex.: proxy local com atraso,
+    ou parar o container do banco por alguns segundos). **Esperado**: durante toda a espera o
+    botão permanece desabilitado e nenhum segundo envio é aceito.
+
 ### História 2 — Consultar e localizar clientes (P2)
 
 1. Com ao menos um cliente pessoa física e um pessoa jurídica cadastrados, abrir a tela de
    consulta. **Esperado**: listagem paginada, ordenada por nome, com total exibido
    (cenário 1).
+   - Cadastrar quatro clientes com os nomes "Ávila", "avila", "AVILA" e "Barros" e abrir a
+     listagem. **Esperado**: os três primeiros aparecem em **posições adjacentes** e todos
+     **antes** de "Barros" — a ordenação ignora acentuação e caixa (cenário 1, FR-041a). A
+     ordem relativa entre os três empatados é estável entre recarregamentos (desempate por
+     `id` — ver [research.md](./research.md) seção 1.1).
 2. Buscar por um trecho do nome em caixa/acentuação diferente da cadastrada (ex.: `jose`
    para "José"). **Esperado**: cliente encontrado (cenário 2; caso de borda de
    acentuação).
@@ -169,6 +220,26 @@ ver a seção "Validação de endereço em dois momentos" em
    5 — endereço não incluído por indisponibilidade, nada gravado (esclarecimento da spec,
    FR-032/FR-038).
 
+**CEP geral de localidade — logradouro/bairro vazios (FR-037b)**
+
+Use um CEP geral de município (terminado em `-000`, de município pequeno) ou configure o
+fake do ViaCEP para devolver `logradouro` e `bairro` como string vazia.
+
+- Informar esse CEP e acionar a inclusão. **Esperado**: a consulta responde com sucesso
+  (o CEP existe e o município foi confirmado no IBGE), os campos logradouro e bairro
+  aparecem **em branco e editáveis**, e município e UF aparecem preenchidos e **somente
+  leitura** (cenário 1, FR-037b × FR-037a).
+- Tentar incluir o endereço deixando o logradouro (ou o bairro) em branco. **Esperado**: o
+  endereço **não** entra na lista e o campo vazio é sinalizado em vermelho — continua
+  obrigatório (FR-032, FR-037b).
+- Preencher logradouro e bairro manualmente e incluir. **Esperado**: endereço aceito e
+  incluído na lista com os valores digitados.
+- Em seguida, informar um CEP de logradouro específico (com logradouro e bairro preenchidos
+  pela fonte oficial). **Esperado**: os dois campos voltam a ser exibidos apenas para
+  conferência, em modo somente leitura (FR-037; ver a decisão de desenho em
+  [research.md](./research.md) seção 2.1) — a editabilidade vale só quando a fonte os
+  devolve vazios.
+
 **No salvamento (FR-040b/c)**
 
 7. Com dois endereços já incluídos e validados, um marcado como principal, salvar.
@@ -194,6 +265,41 @@ ver a seção "Validação de endereço em dois momentos" em
     `addresses[i].district`, `addresses[i].complement`, `addresses[i].number`,
     `phones[i].number`) — os limites valem na borda da Api, não só na UI (FR-008a, FR-023,
     Princípio VI).
+
+**Controle "não possui número" (FR-033, US4 cenário 8)**
+
+Esta é a única verificação desses comportamentos — não há teste automatizado para eles. A
+exigência de número na **inclusão** é decidida na própria tela, como espelho antecipado da
+regra do `POST` (ver "Nota de espelho antecipado" em [plan.md](./plan.md)).
+
+12. Informar um CEP válido, deixar o campo **número em branco** com "não possui número"
+    **desmarcado**, e acionar a inclusão. **Esperado**: o endereço **não** entra na lista e o
+    campo número é sinalizado em vermelho (cenário 8).
+13. Marcar "não possui número" e acionar a inclusão novamente, com o número ainda em branco.
+    **Esperado**: o endereço **é incluído** na lista — o número deixa de ser exigido
+    (FR-033). Verificar que o campo número fica desabilitado (ou é limpo) enquanto a marcação
+    estiver ativa, e que a sinalização de erro do passo 12 desapareceu (FR-016).
+14. Desmarcar "não possui número" com o campo número ainda vazio e tentar incluir de novo.
+    **Esperado**: volta a ser recusado, com o campo número sinalizado — a exigência retorna
+    junto com a desmarcação.
+15. Salvar o cliente com o endereço incluído sem número. **Esperado**: cadastro concluído.
+    Conferir na consulta do cliente que o endereço aparece sem número, e no banco que
+    `addresses.has_no_number = true` e `addresses.number IS NULL`.
+16. Fora da tela, enviar um `POST /api/customers` com um endereço sem `number` e com
+    `hasNoNumber: false`. **Esperado**: `422` com `addresses[i].number` — a mesma regra
+    existe na Api, que é quem a impõe de fato (FR-033).
+
+**Limite de digitação dos campos de endereço (FR-008a)**
+
+17. Nos campos **logradouro**, **complemento** e **bairro**, colar um texto de 150
+    caracteres. **Esperado**: cada campo retém exatamente **100** caracteres (no caso de
+    logradouro e bairro, usar um CEP geral de localidade — ver o bloco "CEP geral de
+    localidade" acima — para que fiquem editáveis).
+18. No campo **número**, digitar 20 caracteres. **Esperado**: o campo retém exatamente
+    **10**.
+19. Conferir no inspetor do navegador os atributos `maxlength="100"` (logradouro,
+    complemento, bairro) e `maxlength="10"` (número). **Esperado**: atributos presentes. O
+    lado da Api desses mesmos limites já foi verificado no passo 11.
 
 ## Verificações de conformidade com a Constituição
 
