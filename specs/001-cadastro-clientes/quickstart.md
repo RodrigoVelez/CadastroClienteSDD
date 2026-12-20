@@ -209,8 +209,10 @@ ver a seção "Validação de endereço em dois momentos" em
    (FR-035) não são produzíveis pela tela — para exercitá-los, enviar o `POST` diretamente
    (passo 10).
 4. Informar um CEP com menos dígitos que o esperado e acionar a inclusão. **Esperado**:
-   campo CEP sinalizado por formato inválido **sem** nenhuma chamada à fonte oficial
-   (FR-039 — conferir na aba de rede do navegador ou no log da Api).
+   campo CEP sinalizado por formato inválido, a partir do `422` devolvido pelo lookup da
+   Api, e **nenhuma chamada ao ViaCEP/IBGE** (conferir no log da Api). A validação do
+   formato do CEP é responsabilidade exclusiva da Api — a tela chama o lookup e apenas
+   exibe a recusa (FR-039).
 5. Simular indisponibilidade do ViaCEP/IBGE (ex.: desconectar a rede ou usar ambiente de
    teste com fake configurado para atraso > 5s) e acionar a inclusão de um endereço.
    **Esperado**: endereço não incluído, mensagem de indisponibilidade pedindo nova
