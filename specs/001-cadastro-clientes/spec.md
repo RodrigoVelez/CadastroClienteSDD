@@ -21,7 +21,7 @@
 ### Session 2026-12-17
 
 - Q: Em que fuso horário e formato as datas de criação e de última alteração devem ser exibidas na modal de auditoria? → A: armazenadas em UTC e exibidas convertidas para o horário de Brasília (America/Sao_Paulo), no formato `dd/MM/yyyy HH:mm:ss`
-- Q: O que o sistema deve fazer quando o CEP existe na fonte oficial, mas não é possível obter o código IBGE do município? → A: recusar o cadastro tratando como indisponibilidade da fonte oficial (mesmo tratamento do FR-038)
+- Q: O que o sistema deve fazer quando o CEP existe na fonte oficial, mas não é possível obter o código IBGE do município? → A: recusar o cadastro tratando como indisponibilidade da fonte oficial (mesmo tratamento do FR-038) *(refinada na sessão 2026-12-20: esse tratamento vale para o lookup da inclusão; na revalidação do salvamento, município/UF inexistente no IBGE é tratado como dado inválido — ver FR-035)*
 - Q: O código IBGE do município deve ficar visível para o usuário em algum ponto da tela? → A: não, é dado apenas interno do registro — gravado no endereço e nunca exibido na interface
 - Q: Como o usuário deve conseguir fechar a janela modal de auditoria? → A: por botão de fechar e pela tecla Esc; clique fora da modal não fecha
 - Q: Qual deve ser a fonte autoritativa do código IBGE gravado no endereço? → A: sempre a fonte oficial do IBGE, resolvido a partir do município/UF confirmados pelo CEP; código devolvido pelo serviço de CEP é ignorado
@@ -43,6 +43,10 @@
 - Q: Qual é exatamente o formato válido de um número de telefone? → A: 10 ou 11 dígitos após remover a formatação, sendo os dois primeiros o DDD, que deve estar entre 11 e 99
 - Q: Como conciliar a meta de 2 segundos da conferência do CEP com o timeout de 5 segundos da fonte oficial? → A: os 2 segundos são meta desejável de experiência, não critério de recusa; apenas o timeout de 5 segundos define a indisponibilidade da fonte oficial
 - Q: Os critérios de desempenho SC-004 (listagem/busca < 1s com 10.000 clientes) e SC-010 (100 usuários simultâneos) fazem parte da verificação automatizada desta feature? → A: não; ficam explicitamente fora da verificação automatizada desta feature
+- Q: O que acontece quando o serviço oficial de CEP devolve logradouro e/ou bairro vazios (CEP geral de localidade)? → A: o usuário passa a preencher esses campos manualmente, e eles continuam obrigatórios; município e UF continuam vindo do CEP e permanecem não editáveis
+- Q: A combinação município/UF inexistente na fonte oficial do IBGE deve ser tratada como indisponibilidade da fonte (503) ou como dado inválido (422)? → A: depende do momento — no lookup da inclusão é indisponibilidade da fonte oficial; no salvamento é dado inválido, já que a tela não permite editar município e UF
+- Q: O limite de tamanho dos campos de texto é aplicado apenas impedindo a digitação na tela? → A: não; a tela limita a digitação e a API também valida o limite, recusando valores acima dele
+- Q: Qual é o critério de ordenação alfabética da listagem de clientes? → A: ordenação por nome ignorando acentuação e diferenças entre maiúsculas e minúsculas
 
 ## Cenários de Usuário e Testes *(obrigatório)*
 
@@ -145,7 +149,10 @@ os seus dados.
 
 1. **Dado** que existem clientes cadastrados, **Quando** o usuário abre a tela de
    consulta, **Então** o sistema apresenta os clientes de forma paginada, em ordem
-   alfabética por nome, informando o total de clientes encontrados.
+   alfabética por nome — ignorando acentuação e diferenças entre maiúsculas e minúsculas na
+   comparação —, informando o total de clientes encontrados. Com os nomes "Ávila", "avila",
+   "AVILA" e "Barros" cadastrados, os três primeiros aparecem em posições adjacentes e todos
+   antes de "Barros".
 2. **Dado** que existem clientes cadastrados, **Quando** o usuário busca por um trecho do
    nome, **Então** o sistema apresenta os clientes cujo nome contém aquele
    trecho, ignorando diferenças entre maiúsculas, minúsculas e acentuação.
@@ -252,7 +259,9 @@ endereço que foi marcado como principal.
    apresenta o logradouro, o bairro, o município e a UF correspondentes àquele CEP para
    conferência do usuário — com município e UF em modo somente leitura —, obtém o código
    IBGE daquele município para registro junto ao endereço e inclui o endereço na lista já
-   validado.
+   validado. Se a fonte oficial devolver o logradouro e/ou o bairro vazios (CEP geral de
+   localidade), esses campos são apresentados em branco e editáveis para que o usuário os
+   preencha, enquanto município e UF continuam somente leitura.
 2. **Dado** um endereço cujo CEP não existe na fonte oficial, **Quando** o usuário aciona a
    inclusão desse endereço, **Então** o endereço não é incluído na lista, o campo CEP é
    sinalizado em vermelho com a mensagem de que o CEP não foi encontrado, e os endereços já
@@ -323,8 +332,9 @@ endereço que foi marcado como principal.
   campo é sinalizado em vermelho ao salvar — o valor digitado não é apagado.
 - O que acontece quando o nome completo é informado apenas com espaços em branco? É
   tratado como nome não preenchido e o campo é sinalizado em vermelho.
-- O que acontece quando o nome excede o tamanho máximo permitido? Não acontece nada. O
-  cadastro é limitado ao tamanho máximo do campo.
+- O que acontece quando o nome excede o tamanho máximo permitido? Pela tela não acontece: a
+  digitação é limitada ao tamanho máximo do campo. Se ainda assim a API receber um nome acima
+  do limite, o salvamento é recusado pela validação da própria API.
 - O que acontece quando dois clientes diferentes informam o mesmo e-mail ou o mesmo
   telefone? O cadastro é aceito — apenas o documento é único na base.
 - O que acontece quando a data de nascimento (ou de fundação) informada está no futuro? O
@@ -351,9 +361,25 @@ endereço que foi marcado como principal.
   não é incluído na lista e o campo CEP é sinalizado em vermelho com a mensagem de formato
   inválido, sem consulta à fonte oficial.
 - O que acontece quando o CEP é encontrado na fonte oficial, mas o código IBGE do
-  município não pode ser obtido? O endereço não é incluído na lista e o sistema informa a
-  indisponibilidade da fonte oficial, pedindo nova tentativa — o endereço nunca é gravado
-  sem o código IBGE.
+  município não pode ser obtido na inclusão? O endereço não é incluído na lista e o sistema
+  informa a indisponibilidade da fonte oficial, pedindo nova tentativa — o endereço nunca é
+  gravado sem o código IBGE.
+- O que acontece quando a API recebe, no salvamento, um município/UF que não existe na
+  fonte oficial do IBGE? O salvamento é recusado tratando o dado como **inválido**, e não
+  como indisponibilidade de fonte: como a tela não permite editar município e UF (FR-037a),
+  esse par só pode ter sido adulterado ou envelhecido entre a inclusão e o salvamento (ver
+  FR-035).
+- O que acontece quando a fonte oficial de CEP devolve o logradouro e/ou o bairro vazios
+  (CEP geral de localidade)? O endereço não é recusado por isso: o campo vazio é apresentado
+  editável e em branco para o usuário preencher manualmente, e segue obrigatório — a inclusão
+  só é aceita depois de preenchido. Município e UF continuam vindo do CEP e permanecem não
+  editáveis.
+- O que acontece quando a API recebe um valor de texto acima do tamanho máximo do campo,
+  apesar de a tela limitar a digitação? O salvamento é recusado pela validação da própria API
+  — o limite é aplicado nos dois pontos (FR-008, FR-008a).
+- O que acontece quando dois clientes têm nomes que diferem apenas por acento ou por caixa
+  ("Ávila" e "avila")? Ambos aparecem na listagem em posições adjacentes, pois a ordenação
+  alfabética ignora acentuação e maiúsculas/minúsculas (FR-041a).
 - O que acontece quando um endereço validado na inclusão deixa de ser válido até o
   salvamento (CEP removido da fonte oficial ou fonte indisponível na revalidação)? O
   salvamento é recusado, nenhum cliente é registrado e o sistema indica qual endereço
@@ -416,12 +442,13 @@ endereço que foi marcado como principal.
   informada for posterior à data atual.
 - **FR-007**: O sistema DEVE tratar o nome informado apenas com espaços em branco
   como não preenchido.
-- **FR-008**: O sistema DEVE limitar o nome ao tamanho máximo do campo (200
-  caracteres), impedindo a digitação além desse limite em vez de recusar o cadastro.
-- **FR-008a**: O sistema DEVE limitar os demais campos de texto livre ao tamanho máximo
-  do campo, impedindo a digitação além desse limite: e-mail (254 caracteres);
-  logradouro, complemento e bairro (100 caracteres cada); e número do endereço (10
-  caracteres).
+- **FR-008**: O sistema DEVE limitar o nome ao tamanho máximo do campo (200 caracteres): a
+  tela DEVE impedir a digitação além desse limite **e** a API DEVE validar o limite,
+  recusando o cadastro quando receber um nome acima dele.
+- **FR-008a**: O sistema DEVE limitar os demais campos de texto livre ao tamanho máximo do
+  campo — e-mail (254 caracteres); logradouro, complemento e bairro (100 caracteres cada); e
+  número do endereço (10 caracteres) — aplicando o limite nos dois pontos: a tela impede a
+  digitação além do limite **e** a API valida o limite, recusando valores acima dele.
 - **FR-009**: O sistema DEVE atribuir a cada cliente cadastrado um identificador único e
   imutável.
 - **FR-010**: O sistema DEVE registrar a data e hora em que cada cliente foi cadastrado
@@ -508,10 +535,18 @@ endereço que foi marcado como principal.
   que o número deixa de ser exigido.
 - **FR-034**: O sistema DEVE recusar a inclusão do endereço na lista quando o CEP informado
   não existir na base do serviço oficial de consulta de CEP.
-- **FR-035**: O sistema DEVE recusar a inclusão do endereço na lista quando a combinação de
-  município e UF obtida para o CEP não existir na fonte oficial de municípios do IBGE —
-  situação em que o código IBGE não pode ser resolvido e que recebe o tratamento de
-  indisponibilidade de fonte oficial previsto no FR-038.
+- **FR-035**: O sistema DEVE recusar o endereço quando a combinação de município e UF não
+  existir na fonte oficial de municípios do IBGE — situação em que o código IBGE não pode ser
+  resolvido. O tratamento dessa recusa depende do momento em que ela ocorre:
+  - **na inclusão do endereço na tela** (par município/UF obtido do serviço oficial de CEP):
+    é tratada como **indisponibilidade da fonte oficial**, com o tratamento previsto no
+    FR-038 — o endereço não entra na lista e o sistema pede nova tentativa, pois o usuário
+    não informou nem pode corrigir esse par;
+  - **na revalidação do salvamento pela API** (par município/UF recebido no corpo da
+    requisição): é tratada como **dado inválido**, com o mesmo tratamento das demais
+    divergências de endereço do FR-036 — já que a tela não permite editar município e UF
+    (FR-037a), um par inexistente no IBGE recebido no salvamento indica dado adulterado ou
+    envelhecido, e não falha da fonte oficial.
 - **FR-036**: A API DEVE recusar o salvamento quando o município ou a UF recebidos
   divergirem dos correspondentes ao CEP na fonte oficial, como parte da revalidação prevista
   no FR-040c. Como a tela não permite editar município e UF (FR-037a), essa divergência não
@@ -525,6 +560,15 @@ endereço que foi marcado como principal.
   DEVE conseguir editar esses dois campos em nenhum momento; para alterá-los, é preciso
   informar outro CEP. Por não serem editáveis, município e UF nunca são sinalizados como
   campos inválidos no preenchimento da tela.
+- **FR-037b**: Quando a fonte oficial de CEP devolver o logradouro e/ou o bairro **vazios**
+  — situação própria do CEP geral de localidade —, o sistema NÃO DEVE recusar o endereço por
+  esse motivo. O sistema DEVE apresentar o campo correspondente editável e em branco, para
+  que o usuário o preencha manualmente, mantendo logradouro e bairro como dados
+  obrigatórios do endereço (FR-032): a inclusão do endereço na lista DEVE ser recusada
+  enquanto o campo permanecer vazio, com o campo sinalizado em vermelho. Município e UF NÃO
+  são afetados por essa regra: continuam vindo exclusivamente do CEP e em modo somente
+  leitura (FR-037a). Quando a fonte oficial devolver logradouro e bairro preenchidos, eles
+  permanecem apenas para conferência, conforme FR-037.
 - **FR-038**: O sistema DEVE informar a indisponibilidade quando não for possível consultar
   as fontes oficiais, sem registrar endereço não confirmado: na inclusão, o endereço NÃO
   DEVE ser incluído na lista; na revalidação do salvamento (FR-040c), o salvamento DEVE ser
@@ -555,6 +599,12 @@ endereço que foi marcado como principal.
 - **FR-041**: Usuários DEVEM conseguir listar, de forma paginada, todos os clientes
   cadastrados, ordenados alfabeticamente por nome, com 20 clientes por página
   como tamanho padrão de página.
+- **FR-041a**: O sistema DEVE ordenar a listagem pelo nome do cliente **ignorando a
+  acentuação e as diferenças entre maiúsculas e minúsculas** — ou seja, a comparação de
+  ordenação é feita sobre o nome sem acentos e em caixa única, de modo que "Ávila", "avila" e
+  "AVILA" ocupem posições adjacentes e o resultado não dependa da configuração de
+  ordenação (collation) do banco de dados. Esse critério vale tanto para a listagem completa
+  quanto para a listagem de resultados de busca.
 - **FR-042**: O sistema DEVE oferecer um único campo de busca que aplica o texto digitado
   simultaneamente ao nome e ao documento do cliente, apresentando a união dos resultados:
   são apresentados todos os clientes cujo nome contém o texto digitado e todos os clientes
@@ -603,8 +653,10 @@ endereço que foi marcado como principal.
   telefone é tratada como alteração do cliente (ver FR-010a).
 - **Endereço**: localização associada a um cliente, confirmada contra as fontes oficiais no
   momento em que é incluído na tela e revalidada pela API no salvamento. Composto por CEP,
-  logradouro, número (ou a indicação de que não possui número), complemento (opcional),
-  bairro, município e UF (estes dois preenchidos a partir do CEP e não editáveis pelo
+  logradouro e bairro (trazidos do CEP quando a fonte oficial os devolve preenchidos e
+  informados manualmente pelo usuário quando vierem vazios — ver FR-037b), número (ou a
+  indicação de que não possui número), complemento (opcional),
+  município e UF (estes dois preenchidos a partir do CEP e não editáveis pelo
   usuário — ver FR-037a) e o código IBGE do município (obtido na validação junto à fonte
   oficial do IBGE, não informado pelo usuário e não exibido na interface). Exatamente um endereço do cliente é o
   principal. Não possui data de criação ou de alteração própria — pertence ao agregado
@@ -715,10 +767,13 @@ permanecem verificáveis nesta feature.
   contém letras e qualquer heurística de detecção poderia esconder clientes existentes.
 - **Campos do endereço** (CEP, logradouro, número, complemento, bairro, município, UF)
   seguem o padrão usual de endereçamento brasileiro; a descrição citou explicitamente
-  apenas CEP, município e UF. O CEP é o único campo de endereço que o usuário informa e que
-  dispara a consulta às fontes oficiais; município e UF são **derivados** do CEP e não
-  editáveis (FR-037a), de modo que a tela não tem como produzir divergência entre eles e o
-  CEP — a verificação de divergência (FR-036) atua apenas na revalidação da API.
+  apenas CEP, município e UF. O CEP é o único campo de endereço que dispara a consulta às
+  fontes oficiais; município e UF são **derivados** do CEP e não editáveis (FR-037a), de modo
+  que a tela não tem como produzir divergência entre eles e o CEP — a verificação de
+  divergência (FR-036) atua apenas na revalidação da API. Logradouro e bairro vêm do CEP
+  quando a fonte oficial os devolve preenchidos, mas, como o CEP geral de localidade os
+  devolve vazios, assume-se que o usuário pode preenchê-los manualmente nesse caso
+  (FR-037b) — eles não são, portanto, estritamente derivados do CEP como município e UF.
 - **Formato do telefone**: assume-se número brasileiro, fixo ou móvel, com DDD — 10 dígitos
   para fixo e 11 para móvel, com DDD entre 11 e 99 (FR-023). A validação do DDD é de faixa
   numérica, e não de existência: não se mantém nesta feature uma lista dos DDDs em uso no
