@@ -91,9 +91,9 @@ nem a Web decidem qual documento corresponde a qual tipo.
 
 ## Endereço (`Address`)
 
-Associado a um `Customer`. Confirmado contra ViaCEP (CEP) e IBGE (município/UF e código
-IBGE) antes de ser aceito — nunca persistido sem essa confirmação (FR-032, FR-038,
-Premissas).
+Associado a um `Customer`. Confirmado contra o serviço oficial de consulta de CEP (ViaCEP),
+**única fonte** de logradouro, bairro, município, UF e código IBGE do município (FR-032a),
+antes de ser aceito — nunca persistido sem essa confirmação (FR-032, FR-038, Premissas).
 
 | Campo | Tipo | Obrigatório | Regras |
 |---|---|---|---|
@@ -105,9 +105,9 @@ Premissas).
 | `HasNoNumber` | bool | sim (padrão `false`) | indica que o imóvel não possui número |
 | `Complement` | string(100) | não | único campo opcional do endereço (FR-032) |
 | `District` | string(100) | sim | preenchido a partir do ViaCEP para conferência (FR-037); mesma regra de `Street` quando devolvido vazio: em branco, editável e ainda obrigatório (FR-037b) |
-| `City` | string(100) | sim | preenchido exclusivamente a partir do CEP confirmado e exibido somente para leitura — não editável pelo usuário (FR-037a); deve existir na fonte do IBGE (FR-035); deve coincidir com o retorno do ViaCEP para o CEP na revalidação do salvamento (FR-036) |
-| `State` | string(2) | sim | mesma origem e mesmas regras de validação/divergência acima |
-| `CityIbgeCode` | string(7) | sim | **dado interno**: obtido sempre da API de localidades do IBGE a partir do município/UF confirmados (FR-032a); o campo `ibge` do ViaCEP é ignorado; nunca informado pelo usuário, nunca devolvido pela Api e nunca exibido na interface (FR-032); se não puder ser obtido, o cadastro é recusado como indisponibilidade da fonte oficial (FR-038) |
+| `City` | string(100) | sim | preenchido exclusivamente a partir do CEP confirmado (campo `localidade` do ViaCEP) e exibido somente para leitura — não editável pelo usuário (FR-037a); deve coincidir com o retorno do serviço de CEP para o CEP na revalidação do salvamento (FR-036) |
+| `State` | string(2) | sim | mesma origem (campo `uf`) e mesmas regras de validação/divergência acima |
+| `CityIbgeCode` | string(7) | sim | **dado interno**: obtido do campo `ibge` da **mesma resposta** do serviço oficial de consulta de CEP que confirma o CEP e devolve município e UF (FR-032a) — não há consulta à API do IBGE; nunca informado pelo usuário, nunca devolvido pela Api e nunca exibido na interface (FR-032); se a resposta vier sem esse código, o endereço é recusado como indisponibilidade da fonte oficial (FR-038); na revalidação do salvamento, divergência entre o código recebido e o devolvido para o CEP é dado inválido (FR-036) |
 | `IsPrimary` | bool | sim (padrão `false`) | exatamente um `true` por cliente, quando há endereços (FR-029) |
 
 Os limites de `Street`, `Complement` e `District` (100) e de `Number` (10) são aplicados em
@@ -117,9 +117,10 @@ Api com chave de erro `422` indexada (`addresses[i].street`, `addresses[i].compl
 [contracts/clientes-api.md](./contracts/clientes-api.md)) e o comprimento da coluna. A
 validação na borda é a que vale para requisições que não venham da tela (Princípio VI).
 
-**Origem de `Street` e `District` × `City` e `State`**: os quatro são preenchidos a partir do
-CEP, mas com regras de edição diferentes. `City` e `State` são sempre somente leitura e
-nunca editáveis (FR-037a). `Street` e `District` são somente para conferência quando a fonte
+**Origem de `Street` e `District` × `City`, `State` e `CityIbgeCode`**: os cinco vêm da
+**mesma resposta** do serviço oficial de consulta de CEP (FR-032a), mas com regras de edição
+diferentes. `City` e `State` são sempre somente leitura e nunca editáveis (FR-037a), e
+`CityIbgeCode` nunca chega à tela (FR-032). `Street` e `District` são somente para conferência quando a fonte
 oficial os devolve preenchidos e **editáveis** quando os devolve vazios (FR-037b) — por isso
 não são tratados como estritamente derivados do CEP, e por isso as chaves `422`
 `addresses[i].street` / `addresses[i].district` cobrem também o valor ausente/vazio. Ver
@@ -177,8 +178,10 @@ Sem campos de auditoria próprios (Princípio VII, FR-010a).
   número no mesmo cliente (FR-024).
 - `customers.created_at` e `customers.updated_at`: `timestamp with time zone`, sempre
   gravados em UTC; `updated_at` anulável (Princípio VII).
-- `addresses.city_ibge_code`: `NOT NULL` — a própria constraint impede gravar endereço sem
-  código IBGE (FR-032).
+- `addresses.city_ibge_code`: `varchar(7) NOT NULL` — a própria constraint impede gravar
+  endereço sem código IBGE (FR-032), inclusive quando a resposta do serviço de CEP vier sem
+  o campo `ibge` (caso em que o endereço é recusado antes de chegar ao banco — FR-038, ver
+  [research.md](./research.md) seção 3.1).
 - Exatamente um `IsPrimary = true` por cliente em `Address` e em `Phone` é uma regra de
   negócio validada no agregado, na camada Domain/Application, ao persistir o cliente
   completo, não uma constraint de banco — o agregado `Customer` é sempre salvo por inteiro

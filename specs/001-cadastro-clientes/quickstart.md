@@ -54,8 +54,8 @@ dotnet test
 
 Os testes de integração (Infrastructure e Api) sobem um container PostgreSQL 18 via
 Testcontainers automaticamente — não dependem do `docker-compose.yml` nem de rede
-externa (ViaCEP/IBGE são simulados via `HttpMessageHandler` fake — ver
-[research.md](./research.md) seção 7). As datas de auditoria são verificadas de forma
+externa (o ViaCEP, única fonte externa da feature, é simulado via `HttpMessageHandler`
+fake — ver [research.md](./research.md) seção 7). As datas de auditoria são verificadas de forma
 determinística com `FakeTimeProvider` (seção 9).
 
 ## Cenários de validação manual (mapeados às Histórias de Usuário da spec)
@@ -168,7 +168,7 @@ Ver contrato `GET /api/customers` e `GET /api/customers/{id}` em
 3. Conferir o valor cru devolvido pela Api (`GET /api/customers/{id}`). **Esperado**:
    `createdAt` em UTC com sufixo `Z` e `updatedAt: null` — a conversão de fuso é feita na
    Web (FR-048a). Conferir também que a resposta **não** traz código IBGE em nenhum
-   endereço (FR-032).
+   endereço (FR-032), ainda que ele esteja gravado no banco.
 4. Com a modal aberta, pressionar `Esc`. **Esperado**: modal fecha e o foco volta ao
    elemento que a abriu (cenário 10).
 5. Reabrir a modal e clicar fora dela. **Esperado**: a modal **permanece aberta**
@@ -198,29 +198,32 @@ ver a seção "Validação de endereço em dois momentos" em
 1. No cadastro, informar um CEP existente e acionar a inclusão do endereço. **Esperado**:
    logradouro, bairro, município e UF apresentados para conferência a partir do ViaCEP, em
    até 2s (SC-005) — ver `GET /api/addresses/zip-code/{zipCode}` — e o endereço entra na
-   lista já validado (cenário 1). O código IBGE é resolvido no servidor e não aparece em
-   nenhum campo da tela (FR-032).
+   lista já validado (cenário 1). O código IBGE vem no campo `ibge` da **mesma** resposta do
+   ViaCEP, é lido no servidor e não aparece em nenhum campo da tela (FR-032, FR-032a).
+   Conferir no log da Api que houve **uma única** chamada externa (ao ViaCEP) e **nenhuma**
+   chamada à API de localidades do IBGE.
 2. Informar um CEP inexistente e acionar a inclusão. **Esperado**: o endereço **não** entra
    na lista, campo CEP sinalizado com "CEP não encontrado", e os endereços já incluídos e
    o restante do formulário permanecem intactos (cenário 2).
 3. Tentar alterar os campos município e UF preenchidos pelo CEP. **Esperado**: ambos estão
    em modo somente leitura e não aceitam digitação (FR-037a); só mudam ao informar outro
-   CEP. A divergência município/UF × CEP (FR-036) e o município/UF inexistente no IBGE
-   (FR-035) não são produzíveis pela tela — para exercitá-los, enviar o `POST` diretamente
-   (passo 10).
+   CEP. A divergência de município/UF/código IBGE × CEP (FR-036) não é produzível pela
+   tela — para exercitá-la, enviar o `POST` diretamente (passo 10).
 4. Informar um CEP com menos dígitos que o esperado e acionar a inclusão. **Esperado**:
    campo CEP sinalizado por formato inválido, a partir do `422` devolvido pelo lookup da
-   Api, e **nenhuma chamada ao ViaCEP/IBGE** (conferir no log da Api). A validação do
+   Api, e **nenhuma chamada ao ViaCEP** (conferir no log da Api). A validação do
    formato do CEP é responsabilidade exclusiva da Api — a tela chama o lookup e apenas
    exibe a recusa (FR-039).
-5. Simular indisponibilidade do ViaCEP/IBGE (ex.: desconectar a rede ou usar ambiente de
+5. Simular indisponibilidade do ViaCEP (ex.: desconectar a rede ou usar ambiente de
    teste com fake configurado para atraso > 5s) e acionar a inclusão de um endereço.
    **Esperado**: endereço não incluído, mensagem de indisponibilidade pedindo nova
    tentativa, demais endereços e dados preservados (cenário 9, FR-038).
-6. Simular CEP válido com falha apenas na obtenção do código IBGE (fake do IBGE
-   respondendo erro/timeout) e acionar a inclusão. **Esperado**: mesmo tratamento do passo
-   5 — endereço não incluído por indisponibilidade, nada gravado (esclarecimento da spec,
-   FR-032/FR-038).
+6. Configurar o fake do ViaCEP para devolver o CEP **sem o campo `ibge`** (ausente, nulo ou
+   vazio), mantendo logradouro, bairro, município e UF preenchidos, e acionar a inclusão.
+   **Esperado**: mesmo tratamento do passo 5 — `503`, endereço não incluído por
+   indisponibilidade, mensagem pedindo nova tentativa, nada gravado (cenário 3 da História
+   4, FR-032/FR-038). Conferir que **não** há chave `city`/`state` em `errors`: não é dado
+   inválido, é fonte indisponível.
 
 **CEP geral de localidade — logradouro/bairro vazios (FR-037b)**
 
@@ -228,7 +231,7 @@ Use um CEP geral de município (terminado em `-000`, de município pequeno) ou c
 fake do ViaCEP para devolver `logradouro` e `bairro` como string vazia.
 
 - Informar esse CEP e acionar a inclusão. **Esperado**: a consulta responde com sucesso
-  (o CEP existe e o município foi confirmado no IBGE), os campos logradouro e bairro
+  (o CEP existe e a resposta trouxe município, UF e código IBGE), os campos logradouro e bairro
   aparecem **em branco e editáveis**, e município e UF aparecem preenchidos e **somente
   leitura** (cenário 1, FR-037b × FR-037a).
 - Tentar incluir o endereço deixando o logradouro (ou o bairro) em branco. **Esperado**: o
@@ -257,10 +260,18 @@ fake do ViaCEP para devolver `logradouro` e `bairro` como string vazia.
 9. Remover o endereço que falhou e salvar de novo. **Esperado**: cadastro concluído com os
    endereços restantes.
 10. Sem passar pela tela (via `curl`/cliente HTTP), enviar um `POST /api/customers` com um
-    endereço cujo município/UF não corresponda ao CEP, e outro com município inexistente no
-    IBGE. **Esperado**: `422` com `addresses[i].city` / `addresses[i].state`, nenhum cliente
-    registrado (FR-035, FR-036 — garantia de borda, já que a tela não permite editar esses
-    campos).
+    endereço cujo `city`/`state` não corresponda ao que o serviço de CEP devolve para aquele
+    CEP. **Esperado**: `422` com `addresses[i].city` / `addresses[i].state`, nenhum cliente
+    registrado (FR-036 — garantia de borda, já que a tela não permite editar esses campos).
+    Repetir com o fake do ViaCEP configurado para devolver, **no salvamento**, um código
+    IBGE diferente do que foi devolvido na inclusão. **Esperado**: também `422` nas mesmas
+    chaves — o código IBGE entra na comparação de FR-036 mesmo não existindo no contrato
+    (ver [contracts/clientes-api.md](./contracts/clientes-api.md)).
+10a. Ainda fora da tela, enviar um `POST` cujo endereço tenha CEP válido com o fake
+    devolvendo a resposta **sem o campo `ibge`**. **Esperado**: `503` com
+    `extensions.failedAddressIndex` apontando o índice do endereço, nenhum cliente
+    registrado — a recusa por ausência do código IBGE vale também na revalidação do
+    salvamento (FR-032, FR-038).
 11. Também fora da tela, enviar um `POST` com `street`, `district` ou `complement` acima de
     100 caracteres, `number` acima de 10, e um telefone com 9 ou 12 dígitos ou DDD `09`.
     **Esperado**: `422` com as chaves correspondentes (`addresses[i].street`,
@@ -349,8 +360,10 @@ SELECT count(*) FROM customers
     OR (person_type = 'J' AND document !~ '^[0-9A-Z]{12}[0-9]{2}$');
 -- Esperado: 0.
 
--- Nenhum endereço gravado sem código IBGE (FR-032, SC-007).
-SELECT count(*) FROM addresses WHERE city_ibge_code IS NULL OR city_ibge_code = '';
+-- Nenhum endereço gravado sem código IBGE (FR-032, SC-007). O código vem do campo `ibge`
+-- do serviço oficial de consulta de CEP (FR-032a), com 7 dígitos.
+SELECT count(*) FROM addresses
+ WHERE city_ibge_code IS NULL OR city_ibge_code !~ '^[0-9]{7}$';
 -- Esperado: 0.
 
 -- Exatamente um principal por cliente, quando há itens (SC-008).

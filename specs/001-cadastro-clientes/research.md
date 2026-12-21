@@ -75,16 +75,18 @@ como `unaccent`, sem infraestrutura adicional.
 
 ## 2. Validação de CEP (ViaCEP)
 
-**Decisão**: consultar `GET https://viacep.com.br/ws/{cep}/json/` para obter
-logradouro, bairro, localidade (município) e UF a partir do CEP. Resposta
-`{"erro": true}` (HTTP 200) indica CEP inexistente na base dos Correios usada pelo
-ViaCEP → tratado como CEP não encontrado (FR-034). Formato do CEP (8 dígitos) é validado
-localmente antes de qualquer chamada externa (FR-039).
+**Decisão**: consultar `GET https://viacep.com.br/ws/{cep}/json/` para obter **todos** os
+dados de endereço a partir do CEP — `logradouro`, `bairro`, `localidade` (município), `uf`
+e `ibge` (código IBGE do município). O ViaCEP é a **única fonte externa** desta feature
+(FR-032a). Resposta `{"erro": true}` (HTTP 200) indica CEP inexistente na base dos Correios
+usada pelo ViaCEP → tratado como CEP não encontrado (FR-034). Formato do CEP (8 dígitos) é
+validado localmente antes de qualquer chamada externa (FR-039).
 
 **Racional**: a descrição da feature e a spec citam "CEP dos Correios" como fonte
 oficial; o ViaCEP é o serviço público mais usado no ecossistema brasileiro para consultar
 a base de CEPs dos Correios via HTTP/JSON, sem necessidade de credenciais ou contrato,
-adequado ao escopo de uma aplicação de estudo.
+adequado ao escopo de uma aplicação de estudo. A resposta do ViaCEP já traz o código IBGE
+do município no campo `ibge`, de modo que uma única chamada resolve o endereço inteiro.
 
 **Alternativas consideradas**: integração direta com os Correios (SIGEP Web) →
 rejeitada, exige contrato comercial e credenciais, fora de escopo; BrasilAPI (agrega
@@ -97,8 +99,8 @@ direta como espelho da base dos Correios e é suficiente para o objetivo da spec
 `district` **exatamente como o ViaCEP os retornou**, inclusive como string vazia — o caso do
 CEP geral de localidade, em que o CEP cobre o município inteiro e não um logradouro
 específico. Um campo vazio **não** torna o endereço inválido nesse endpoint: a resposta
-continua sendo `200`, pois o CEP existe e o município/UF foram confirmados no IBGE. A Web
-distingue os dois casos pelo valor recebido:
+continua sendo `200`, pois o CEP existe e a resposta trouxe município, UF e código IBGE. A
+Web distingue os dois casos pelo valor recebido:
 
 | Valor devolvido pelo lookup | Tratamento na tela |
 |---|---|
@@ -116,7 +118,7 @@ mantê-los sempre editáveis, com o caso vazio apenas começando em branco — s
 com a letra de FR-037a (que restringe a não-editabilidade a município e UF), mas tornaria
 "conferência" indistinguível de "preenchimento livre" e abriria a possibilidade de o
 logradouro gravado divergir do CEP sem que nenhuma revalidação o apure (FR-036 compara
-apenas município e UF). Se o comportamento desejado for o oposto, basta inverter esta linha —
+apenas município, UF e código IBGE). Se o comportamento desejado for o oposto, basta inverter esta linha —
 nada mais no desenho depende dela.
 
 A obrigatoriedade de `Street` e `District` permanece intacta (FR-032): a inclusão do
@@ -140,85 +142,120 @@ obrigatoriedade continua sendo imposta pela Api no `POST`, que é a fonte da ver
 - Um sinalizador `isGeneralZipCode` na resposta do lookup → rejeitado por YAGNI; a string
   vazia já carrega a informação sem acrescentar campo ao contrato.
 
-## 3. Validação de município/UF (IBGE)
+## 3. Fonte única do endereço: o serviço de CEP (FR-032a)
 
-**Decisão**: validar a combinação de município e UF usando a API de localidades do IBGE,
-endpoint
-`GET https://servicodados.ibge.gov.br/api/v1/localidades/estados/{UF}/municipios`,
-verificando se existe um município cujo nome corresponde (normalizado, sem acento e sem
-diferenciar caixa) ao nome da UF em questão (FR-035). O par validado tem origem distinta em
-cada momento: no **lookup de CEP** é sempre o par devolvido pelo ViaCEP, pois a tela não
-envia município/UF — eles não são editáveis pelo usuário (FR-037a); na **revalidação do
-`POST`** é o par recebido no corpo, que a Api não presume correto. A divergência entre o
-par recebido no corpo e o retornado para o CEP pelo ViaCEP (FR-036) é verificada comparando
-os valores normalizados de ambas as fontes, e só se aplica a esse segundo momento.
+**Decisão**: o serviço oficial de consulta de CEP (ViaCEP, seção 2) é a **única fonte
+externa** dos dados de endereço — logradouro, bairro, município, UF e código IBGE do
+município vêm todos da **mesma resposta**. **Não há consulta à API de localidades do
+IBGE** nem a qualquer outra fonte para obter ou conferir esses dados.
 
-**Racional**: a spec exige "fonte oficial de municípios do IBGE"; o endpoint por UF
-evita ter que buscar entre ~5.570 municípios do Brasil inteiro e permite validar
-diretamente a combinação município+UF em uma única chamada.
+Em consequência, não existe verificação de "o par município/UF existe na fonte do IBGE":
+o par não é confrontado contra uma segunda fonte, porque é a própria fonte oficial do CEP
+que o produz. O FR-035, que exigia essa verificação, foi **removido** da spec na sessão de
+esclarecimentos de 2026-12-20.
 
-**Alternativas consideradas**: endpoint geral `/localidades/municipios` (lista todos os
-~5.570 municípios do país) → funcionalmente equivalente, mas menos eficiente para validar
-uma combinação já segmentada por UF.
+O que permanece é a verificação de **divergência** (FR-036), aplicável apenas à
+revalidação do `POST`: município, UF **e código IBGE** recebidos no corpo são comparados
+(valores normalizados) com os devolvidos pelo serviço de CEP para aquele CEP; divergência é
+tratada como **dado inválido** (`422`), não como indisponibilidade de fonte. No **lookup de
+CEP** essa verificação não existe, pois a tela não envia esses campos — eles não são
+editáveis pelo usuário (FR-037a) e o código IBGE nunca é informado por ele (FR-032).
 
-### 3.1 Obtenção do código IBGE do município (FR-032, FR-032a)
-
-**Decisão**: o código IBGE gravado no endereço vem **sempre** da API de localidades do
-IBGE, extraído do campo `id` do município encontrado na mesma chamada que valida a
-combinação município/UF (seção 3). O campo `ibge` devolvido pelo ViaCEP é **ignorado**,
-inclusive quando presente e aparentemente correto. O código é dado interno do registro:
-não é informado pelo usuário, não é aceito em nenhum corpo de requisição e não é
-devolvido em nenhuma resposta da Api — assim a camada Web fica impossibilitada de
-exibi-lo, satisfazendo FR-032 por construção, e não apenas por convenção de interface.
-
-**Racional**: o esclarecimento da spec (sessão 2026-12-17) define o IBGE como fonte
-autoritativa única do código, eliminando a possibilidade de gravar um código divergente
-caso o ViaCEP esteja defasado. Como a validação município/UF já consulta o IBGE, o código
-é obtido sem nenhuma chamada HTTP adicional. Omitir o campo do contrato HTTP é a forma
-mais barata de garantir que ele nunca chegue à tela.
+**Racional**: manter duas fontes oficiais para o mesmo dado exigia conciliar divergências
+entre elas (município presente no ViaCEP e ausente no IBGE, ou grafado de forma diferente),
+produzindo uma recusa de endereço legítimo sem que o usuário pudesse corrigir nada — ele
+não edita município nem UF. O próprio ViaCEP já devolve o código IBGE do município no
+campo `ibge`, então a segunda chamada não acrescentava dado: acrescentava um modo de falha,
+mais latência dentro do orçamento de 2s (SC-005) e uma normalização de nome de município
+cujo acerto não era verificável. Uma fonte só também simplifica o tratamento de
+indisponibilidade (seção 4) e os testes (seção 7).
 
 **Alternativas consideradas**:
-- Usar o campo `ibge` do ViaCEP (uma chamada a menos) → rejeitado explicitamente pelo
-  esclarecimento da spec (FR-032a).
-- Devolver o código na Api e confiar que a Web não o renderize → rejeitado; depende de
-  disciplina da camada de apresentação para cumprir um requisito do servidor.
+- Manter o IBGE como segunda fonte (desenho anterior deste plano) → **superado** pela
+  decisão do usuário de 2026-12-20 e pela remoção do FR-035.
+- Manter a chamada ao IBGE apenas como conferência, sem recusar o endereço em caso de
+  divergência → rejeitado; uma chamada externa cujo resultado não muda nenhuma decisão é
+  custo puro (Princípio V, YAGNI).
 - Tabela local de municípios/códigos IBGE → rejeitado; introduz dado replicado que
   precisa ser mantido em sincronia, além do escopo da spec (Princípio V).
 
-**Fluxo de resolução** (aplicado na validação de cada endereço, ao salvar):
+### 3.1 Obtenção do código IBGE do município (FR-032, FR-032a)
+
+**Decisão**: o código IBGE gravado no endereço vem do campo **`ibge` da resposta do
+ViaCEP**, lido na mesma chamada que confirma o CEP e devolve logradouro, bairro, município
+e UF. Quando o CEP é encontrado mas a resposta vem **sem** esse campo (ausente, nulo ou
+vazio), o endereço é recusado com o tratamento de indisponibilidade da fonte oficial
+(FR-038, FR-032) — na inclusão o endereço não entra na lista; na revalidação do `POST` o
+salvamento é recusado. O endereço **nunca** é gravado sem o código.
+
+O código continua sendo dado interno do registro: não é informado pelo usuário, não é
+aceito em nenhum corpo de requisição e não é devolvido em nenhuma resposta da Api — assim a
+camada Web fica impossibilitada de exibi-lo, satisfazendo FR-032 por construção, e não
+apenas por convenção de interface.
+
+**Racional**: o esclarecimento de 2026-12-20 define o serviço oficial de CEP como fonte
+autoritativa única do endereço, inclusive do código IBGE (FR-032a). Como o campo já vem na
+resposta que confirma o CEP, o código é obtido sem **nenhuma** chamada HTTP adicional.
+Tratar a ausência do campo como indisponibilidade — e não como dado inválido — preserva a
+decisão original da sessão 2026-12-17: o usuário não informou nem pode corrigir esse dado,
+então a orientação correta é tentar novamente, não apontar um campo errado na tela. Omitir
+o campo do contrato HTTP continua sendo a forma mais barata de garantir que ele nunca
+chegue à tela.
+
+**Alternativas consideradas**:
+- Resolver o código na API de localidades do IBGE a partir do município/UF (desenho
+  anterior) → **superado** pelo esclarecimento de 2026-12-20 (ver seção 3).
+- Aceitar o endereço sem o código quando o campo `ibge` vier vazio → rejeitado; FR-032
+  exige o código como obrigatório, e a coluna é `NOT NULL`
+  (ver [data-model.md](./data-model.md)).
+- Tratar o campo `ibge` ausente como `422` em um campo da tela → rejeitado; não há campo a
+  sinalizar, já que o usuário não informa o código (FR-032).
+- Devolver o código na Api e confiar que a Web não o renderize → rejeitado; depende de
+  disciplina da camada de apresentação para cumprir um requisito do servidor.
+
+**Fluxo de resolução** (aplicado no lookup de CEP e na revalidação de cada endereço no
+`POST`):
 
 ```text
-CEP (formato validado localmente)
-  └─> ViaCEP: logradouro, bairro, municipio, uf          [ibge do ViaCEP descartado]
-        └─> IBGE /estados/{uf}/municipios: encontra municipio (nome normalizado)
-              ├─> encontrado  -> codigoIbgeMunicipio = municipio.id   (grava endereço)
-              └─> não obtido  -> trata como indisponibilidade (FR-038) -> recusa cadastro
+CEP (formato validado localmente — FR-039)
+  └─> ViaCEP: logradouro, bairro, localidade, uf, ibge        [chamada única]
+        ├─> erro/timeout 5s          -> indisponibilidade (FR-038) -> recusa
+        ├─> {"erro": true}           -> CEP não encontrado (FR-034) -> recusa
+        ├─> ibge ausente/vazio       -> indisponibilidade (FR-038, FR-032) -> recusa
+        └─> ibge presente            -> codigoIbgeMunicipio = ibge   (endereço confirmado)
+              └─> só no POST: municipio/uf/ibge do corpo divergem do retornado?
+                    -> dado inválido (FR-036, 422) -> recusa o salvamento
 ```
 
-## 4. Indisponibilidade e timeout das fontes externas
+## 4. Indisponibilidade e timeout da fonte externa
 
-**Decisão**: configurar `HttpClient` dedicado para ViaCEP e para a API do IBGE com
-`Timeout = TimeSpan.FromSeconds(5)` (FR-038). Quando o timeout for atingido ou a chamada
-falhar (erro de rede, HTTP 5xx), a operação de salvar o cliente é recusada e o sistema
-informa que não foi possível confirmar o endereço, sem registrar nenhum dado do cliente
-(cadastro é tudo-ou-nada, conforme Premissas da spec). Não há retentativa automática
-dentro da mesma requisição — a spec define que o usuário deve tentar novamente.
+**Decisão**: configurar um `HttpClient` tipado dedicado ao ViaCEP — a **única** fonte
+externa (seção 3) — com `Timeout = TimeSpan.FromSeconds(5)` (FR-038). Quando o timeout for
+atingido ou a chamada falhar (erro de rede, HTTP 5xx), a operação de salvar o cliente é
+recusada e o sistema informa que não foi possível confirmar o endereço, sem registrar
+nenhum dado do cliente (cadastro é tudo-ou-nada, conforme Premissas da spec). Não há
+retentativa automática dentro da mesma requisição — a spec define que o usuário deve tentar
+novamente.
 
 **Racional**: a spec (FR-038 e Premissas) já determina o comportamento em caso de
 indisponibilidade: nenhum endereço não confirmado é gravado. O timeout de 5s foi
 definido na sessão de esclarecimentos da spec.
 
-**Classificação das falhas da consulta ao IBGE** — duas situações distintas, com
-tratamentos distintos, para não confundir dado inválido com fonte indisponível:
+**Classificação das respostas do serviço de CEP** — para não confundir dado inválido com
+fonte indisponível:
 
 | Situação | Tratamento | Requisito |
 |---|---|---|
-| A UF existe e o município **não consta** na lista devolvida pelo IBGE | no lookup de CEP: o código IBGE não pode ser resolvido para um par que veio do próprio ViaCEP → tratamento de indisponibilidade (503), sem chave `city`/`state`, já que o usuário não editou nada. Na revalidação do `POST`: dado inválido no corpo → `422` com `addresses[i].city` / `addresses[i].state` | FR-035, FR-038 |
-| A consulta ao IBGE falhou (timeout de 5s, erro de rede, HTTP 5xx, UF desconhecida pelo endpoint) ou o município foi encontrado **sem** `id` utilizável | indisponibilidade da fonte oficial → recusa pedindo nova tentativa (503) | FR-032, FR-038 |
+| Timeout de 5s, erro de rede ou HTTP 5xx | indisponibilidade da fonte oficial → `503`, recusa pedindo nova tentativa | FR-038 |
+| CEP não encontrado (`{"erro": true}`) | CEP inexistente → `404` no lookup; `422` com `addresses[i].zipCode` na revalidação do `POST` | FR-034 |
+| CEP encontrado, mas a resposta vem **sem** o código IBGE do município (campo `ibge` ausente, nulo ou vazio) | indisponibilidade da fonte oficial → `503`, sem chave de campo em `errors`, já que o usuário não informa nem pode corrigir esse dado | FR-032, FR-038 |
+| Município, UF ou código IBGE recebidos no corpo do `POST` divergem dos devolvidos para o CEP | dado inválido → `422` com `addresses[i].city` / `addresses[i].state`; só se aplica à revalidação do `POST` | FR-036 |
 
-Em ambos os casos nenhum dado do cliente é gravado. A segunda linha é o caso esclarecido
-na sessão 2026-12-17: CEP existe na fonte oficial, mas o código IBGE não pôde ser obtido —
-o endereço **nunca** é gravado sem o código.
+Em todos os casos nenhum dado do cliente é gravado. A terceira linha é o caso esclarecido
+na sessão 2026-12-17 e mantido em 2026-12-20 com a fonte atualizada: o CEP existe na fonte
+oficial, mas o código IBGE não veio na resposta — o endereço **nunca** é gravado sem o
+código. Não há mais a situação "município/UF não consta no IBGE": com uma fonte única, o
+par não é confrontado contra nada (FR-035 removido — ver seção 3).
 
 **Alternativas consideradas**: retry automático com backoff → rejeitado nesta fase por
 simplicidade (Princípio V, YAGNI) e porque a spec não pede retentativa automática, apenas
@@ -338,18 +375,21 @@ borda de formatação diferente e de caixa diferente (`ab1234560001` vs `AB12345
 `postgres:18` para os testes de integração de Infrastructure e Api, aplicando as
 migrations do EF Core no container antes de cada suíte. Testes de contrato/integração da
 Api usam `WebApplicationFactory<Program>` apontando para o banco do Testcontainers.
-Chamadas a ViaCEP/IBGE nos testes de integração da Api são isoladas via um
-`HttpMessageHandler` de teste (fake), não via chamada real às APIs públicas, para manter
-os testes determinísticos e independentes de rede.
+Chamadas ao ViaCEP nos testes de integração da Api são isoladas via um
+`HttpMessageHandler` de teste (fake), não via chamada real à API pública, para manter
+os testes determinísticos e independentes de rede. Como o ViaCEP é a única fonte externa
+(seção 3), há **um** fake a configurar por cenário, e as variações relevantes são respostas
+da mesma chamada: CEP encontrado, `{"erro": true}`, resposta sem o campo `ibge`,
+logradouro/bairro vazios, atraso maior que 5s e HTTP 5xx.
 
 **Racional**: Princípio IV proíbe EF Core InMemory e exige banco real em container;
-depender da disponibilidade real do ViaCEP/IBGE em testes automatizados tornaria a suíte
-instável (flaky) e dependente de rede — o contrato HTTP dessas integrações é testado via
-fake determinístico, enquanto o comportamento de negócio (timeout, indisponibilidade) é
-testado simulando as respostas/latência esperadas.
+depender da disponibilidade real do ViaCEP em testes automatizados tornaria a suíte
+instável (flaky) e dependente de rede — o contrato HTTP dessa integração é testado via
+fake determinístico, enquanto o comportamento de negócio (timeout, indisponibilidade,
+ausência do código IBGE) é testado simulando as respostas/latência esperadas.
 
 **Alternativas consideradas**: mockar todo o acesso a dados → proibido pelo Princípio IV;
-chamar as APIs públicas reais nos testes → rejeitado por instabilidade e lentidão da
+chamar a API pública real nos testes → rejeitado por instabilidade e lentidão da
 suíte.
 
 ## 8. Estrutura de solução .NET

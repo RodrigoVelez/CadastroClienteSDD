@@ -28,8 +28,10 @@ serialização usa os nomes dos membros do enum; os literais `F`/`J` são detalh
 persistência e não aparecem no contrato (ver [data-model.md](./../data-model.md)).
 
 **Código IBGE do município**: não aparece em nenhum corpo de requisição nem de resposta
-deste contrato. É resolvido no servidor junto à fonte oficial do IBGE, gravado no endereço
-e nunca exposto (FR-032, FR-032a — ver [research.md](./../research.md) seção 3.1).
+deste contrato. É lido no servidor a partir do campo `ibge` da resposta do serviço oficial
+de consulta de CEP — a **única fonte externa** desta feature, que devolve na mesma chamada
+logradouro, bairro, município, UF e esse código —, gravado no endereço e nunca exposto
+(FR-032, FR-032a — ver [research.md](./../research.md) seções 3 e 3.1).
 
 ## Validação de endereço em dois momentos (FR-040a/b/c)
 
@@ -39,7 +41,7 @@ não intercambiáveis:
 | Momento | Endpoint | Papel |
 |---|---|---|
 | Inclusão do endereço na tela | `GET /api/addresses/zip-code/{zipCode}` | **É a validação que autoriza a inclusão** (FR-040a). Resposta `200` ⇒ o endereço pode entrar na lista; `404`, `422` ou `503` ⇒ o endereço **não** entra na lista e o motivo é exibido junto ao campo correspondente, sem afetar os endereços já incluídos nem o restante do preenchimento. |
-| Salvamento do cliente | `POST /api/customers` | **Revalida todos os endereços recebidos** contra as fontes oficiais (FR-040c). Essa revalidação é a **fonte da verdade** e prevalece sobre o resultado obtido na inclusão, que pode ter envelhecido. |
+| Salvamento do cliente | `POST /api/customers` | **Revalida todos os endereços recebidos** contra o serviço oficial de consulta de CEP (FR-040c). Essa revalidação é a **fonte da verdade** e prevalece sobre o resultado obtido na inclusão, que pode ter envelhecido. |
 
 A Web envia no `POST` apenas os endereços já aprovados na inclusão (FR-040b), mas a Api
 não confia nisso: ela revalida cada endereço do corpo, sem exceção. Se **qualquer** um
@@ -56,9 +58,10 @@ revalidação do `POST`.
 Cadastra um novo cliente com seus endereços e telefones (operação tudo-ou-nada).
 
 O corpo deve conter apenas endereços já validados na inclusão (FR-040b), porém **todos os
-endereços recebidos são revalidados** contra ViaCEP e IBGE antes de qualquer gravação
-(FR-040c) — inclusive a resolução do código IBGE do município, que é feita aqui de forma
-autoritativa. Nenhum endereço do corpo é aceito com base em validação anterior da tela.
+endereços recebidos são revalidados** contra o serviço oficial de consulta de CEP antes de
+qualquer gravação (FR-040c) — inclusive a obtenção do código IBGE do município, que é feita
+aqui de forma autoritativa, a partir do campo `ibge` da mesma resposta. Nenhum endereço do
+corpo é aceito com base em validação anterior da tela.
 
 **Request body**:
 ```json
@@ -129,12 +132,14 @@ mensagem que a Web exibe ao usuário que trocou o tipo depois de preencher o doc
 do enum — a tela nunca envia vazio (FR-001a).
 
 **422 Unprocessable Entity** (adicional, mesmo formato): falha na **revalidação** de algum
-endereço recebido (FR-040c) — CEP não encontrado na fonte oficial (FR-034); combinação de
-município/UF inexistente no IBGE (FR-035); município/UF divergente do retorno do ViaCEP
-para o CEP informado (FR-036). Como município e UF **não são editáveis na tela** (FR-037a),
-a divergência de FR-036 não pode ser produzida pelo preenchimento normal: a verificação
-existe como garantia de borda contra corpo adulterado ou dados envelhecidos entre a
-inclusão e o salvamento. A chave em `errors` é sempre indexada
+endereço recebido (FR-040c) — CEP não encontrado na fonte oficial (FR-034); ou município,
+UF **ou código IBGE** divergentes dos devolvidos pelo serviço oficial de consulta de CEP
+para o CEP informado (FR-036). Como município e UF **não são editáveis na tela** (FR-037a) e
+o código IBGE nunca é informado pelo usuário (FR-032), a divergência de FR-036 não pode ser
+produzida pelo preenchimento normal: a verificação existe como garantia de borda contra
+corpo adulterado ou dados envelhecidos entre a inclusão e o salvamento. A divergência de
+código IBGE é reportada nas mesmas chaves de município/UF, já que `cityIbgeCode` não existe
+no contrato. A chave em `errors` é sempre indexada
 (`addresses[i].zipCode`, `addresses[i].city`, `addresses[i].state`), identificando qual
 endereço falhou; nenhum cliente é registrado, mesmo que os demais endereços estejam
 válidos. Esta resposta ocorre inclusive para endereços aprovados na inclusão cujo estado
@@ -148,15 +153,18 @@ FR-004a). Cobre: FR-004, cenário de concorrência (SC-006).
 
 **503 Service Unavailable** (`ProblemDetails`): não foi possível confirmar algum endereço
 informado durante a revalidação. Duas causas, com a mesma resposta (FR-038):
-1. ViaCEP e/ou a API do IBGE não responderam dentro de 5s, ou falharam (rede, HTTP 5xx).
-2. O CEP existe na fonte oficial, mas o código IBGE do município não pôde ser obtido
-   (esclarecimento da spec, sessão 2026-12-17).
+1. O serviço oficial de consulta de CEP não respondeu dentro de 5s, ou falhou (rede, HTTP
+   5xx).
+2. O CEP existe na fonte oficial, mas a resposta veio **sem o código IBGE do município**
+   (campo `ibge` ausente, nulo ou vazio) — esclarecimento da spec, sessão 2026-12-17,
+   mantido em 2026-12-20 com a fonte atualizada.
 
 Nenhum cliente é registrado em nenhum dos dois casos. A resposta identifica qual endereço
 não pôde ser confirmado, em `extensions.failedAddressIndex` (índice no array `addresses`
 da requisição), atendendo à exigência de indicar qual endereço falhou (FR-040c). A
-distinção entre "município/UF não existe no IBGE" (422, FR-035) e "não foi possível
-consultar o IBGE" (503) está detalhada em [research.md](./../research.md) seção 4.
+distinção entre divergência de município/UF/código IBGE (422, FR-036) e falha em consultar o
+serviço de CEP ou obter o código IBGE (503) está detalhada em
+[research.md](./../research.md) seção 4.
 
 ## `GET /api/customers`
 
@@ -248,17 +256,18 @@ Não persiste nada: é validação, não gravação.
 
 `street` e `district` são devolvidos **exatamente como a fonte oficial os retornou**,
 inclusive como string **vazia** — situação própria do CEP geral de localidade. Campo vazio
-**não** altera o status da resposta (continua `200`, pois o CEP existe e o município/UF
-foram confirmados no IBGE) e **não** recusa o endereço: a tela apresenta o campo em branco e
-**editável**, para preenchimento manual, mantida a obrigatoriedade na inclusão e no `POST`
+**não** altera o status da resposta (continua `200`, pois o CEP existe e a resposta trouxe
+município, UF e código IBGE) e **não** recusa o endereço: a tela apresenta o campo em branco
+e **editável**, para preenchimento manual, mantida a obrigatoriedade na inclusão e no `POST`
 (FR-037b — ver [research.md](./../research.md) seção 2.1). `city` e `state` não são
 afetados: permanecem sempre somente leitura (FR-037a).
 
-O código IBGE é resolvido também nesta consulta (de modo que a falha em obtê-lo impeça a
-inclusão, em vez de aparecer só no salvamento), mas **não** compõe a resposta. A resolução
-autoritativa é refeita na revalidação do `POST /api/customers`, que é o único ponto que
-grava o endereço — o resultado deste lookup não é reaproveitado pelo servidor nem
-dispensa a revalidação (FR-040c).
+O código IBGE vem na mesma resposta do serviço de CEP que alimenta esta consulta, e sua
+ausência é verificada aqui (de modo que a falha impeça a inclusão, em vez de aparecer só no
+salvamento), mas ele **não** compõe a resposta deste endpoint. A leitura autoritativa é
+refeita na revalidação do `POST /api/customers`, que é o único ponto que grava o endereço —
+o resultado deste lookup não é reaproveitado pelo servidor nem dispensa a revalidação
+(FR-040c).
 
 **422 Unprocessable Entity** (`ProblemDetails`): formato de CEP inválido — não chega a
 consultar a fonte externa (FR-039). Endereço não incluído.
@@ -266,20 +275,23 @@ consultar a fonte externa (FR-039). Endereço não incluído.
 **404 Not Found** (`ProblemDetails`): CEP com formato válido, mas não encontrado na
 fonte oficial (FR-034). Endereço não incluído.
 
-**503 Service Unavailable** (`ProblemDetails`): ViaCEP ou a API do IBGE não responderam
-dentro de 5s, ou o código IBGE do município não pôde ser obtido (FR-038). Endereço não
-incluído; a tela orienta nova tentativa.
+**503 Service Unavailable** (`ProblemDetails`): o serviço oficial de consulta de CEP não
+respondeu dentro de 5s ou falhou (rede, HTTP 5xx), **ou** encontrou o CEP mas devolveu a
+resposta sem o código IBGE do município (FR-038, FR-032). Endereço não incluído; a tela
+orienta nova tentativa.
 
 **Sem query params**: o CEP da rota é a única entrada. Município e UF **não** são enviados
 pela tela porque não são editáveis pelo usuário (FR-037a): o lookup os devolve a partir do
 CEP e a tela apenas os exibe em modo somente leitura, para conferência (FR-037). Para
 alterá-los, informa-se outro CEP.
 
-Por consequência, a combinação município/UF inexistente no IBGE (FR-035) é apurada **pelo
-servidor sobre o par devolvido pelo ViaCEP**, não sobre um par informado: quando ela não
-existe na fonte do IBGE, o código IBGE não pode ser resolvido e a resposta é `503`
-(tratamento de indisponibilidade previsto no FR-038), não `422` — o `422` deste endpoint
-fica restrito ao formato de CEP inválido (FR-039). Não há chaves `city` / `state` em
-`errors` neste endpoint. A divergência de FR-036 é verificável apenas na revalidação do
-`POST`, que é a fonte da verdade. Nenhuma dessas regras é reimplementada na Web
+Por consequência, o `422` deste endpoint fica restrito ao **formato de CEP inválido**
+(FR-039): não há chaves `city` / `state` em `errors` aqui, porque não há município nem UF
+informados a recusar — ambos são produzidos pela própria resposta do serviço de CEP. A
+ausência do código IBGE nessa resposta é tratada como indisponibilidade (`503`, FR-038), e
+não como dado inválido, pelo mesmo motivo: não há campo da tela a sinalizar. A divergência
+de FR-036 é verificável apenas na revalidação do `POST`, que é a fonte da verdade. Também
+não existe mais verificação de "município/UF inexistente no IBGE": o FR-035 foi removido da
+spec, pois com fonte única não há segunda base contra a qual confrontar o par (ver
+[research.md](./../research.md) seção 3). Nenhuma dessas regras é reimplementada na Web
 (Princípio II): ela apenas reflete o resultado.
